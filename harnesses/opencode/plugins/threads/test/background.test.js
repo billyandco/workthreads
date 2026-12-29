@@ -220,14 +220,18 @@ test("direct turns in the thread after its report do not wake", async () => {
 })
 
 test("thread_close ends the watcher", async () => {
-  const s = await withThread({ options: { pollIntervalMs: 100 } })
+  // Long enough that the watcher is still asleep when close finishes, however slow git is.
+  const s = await withThread({ options: { pollIntervalMs: 60_000 } })
   await started(s)
   await sleep(20)
   finish(s.w)
   s.w.ctxOptions = { pollIntervalMs: 2 }
   const closer = await s.w.instance()
+  const watched = () => [...globalThis[Symbol.for("opencode-threads.watchers")].keys()].some((id) => id.startsWith(`${s.w.projectID}/`))
+  assert.ok(watched())
   assert.match(await closer.call("thread_close", { key: "a" }), /Status: closed/)
-  await sleep(350)
+  assert.ok(!watched())
+  await sleep(50)
   assert.equal(s.w.wakes.length, 0)
 })
 
