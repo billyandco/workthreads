@@ -1,4 +1,4 @@
-const HEADER = /^\s{0,3}(?:#{1,6}\s*)?(?:[-*]\s+)?(?:\*\*|__)?\s*(status|result|evidence|branch|decisions|files changed|open questions)\s*(?:(?:\*\*|__)?\s*:|:?\s*$)(?:\*\*|__)?\s*(.*)$/i
+const HEADER = /^\s{0,3}(?:#{1,6}\s*)?(?:[-*]\s+)?(?:\*\*|__)?\s*(status|result|evidence|branch|pull request|decisions|files changed|open questions)\s*(?:(?:\*\*|__)?\s*:|:?\s*$)(?:\*\*|__)?\s*(.*)$/i
 const BULLET = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/
 const LISTS = { decisions: "decisions", "files changed": "filesChanged", "open questions": "openQuestions" }
 

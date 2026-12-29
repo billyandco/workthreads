@@ -8,6 +8,10 @@
   },
   "permissions": [
     { "action": "thread_*", "resource": "*", "effect": "deny" },
-    { "action": "escalate", "resource": "*", "effect": "deny" }
+    { "action": "escalate", "resource": "*", "effect": "deny" },
+    { "action": "pr_publish", "resource": "*", "effect": "deny" },
+    { "action": "pr_sync", "resource": "*", "effect": "deny" },
+    { "action": "pr_ready", "resource": "*", "effect": "deny" },
+    { "action": "pr_merge", "resource": "*", "effect": "deny" }
   ]
 }

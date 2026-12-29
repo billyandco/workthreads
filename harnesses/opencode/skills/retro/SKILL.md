@@ -67,4 +67,4 @@ Reply in this format, then stop and wait:
 Write only what the user approves, exactly as approved. In a thread, the main chat passes on the user's approval.
 - You are `lead` → you cannot edit these files. Brief `implementer` with `Mode: DIRECT`, the file, and the exact lines. Then read the file and check them.
 - `~/.config/opencode/lessons.md` → never commit it.
-- `.opencode/lessons.md` in a project → have `implementer` commit that file to this thread's branch. Say in your report that other threads see it only after the branch is merged.
+- `.opencode/lessons.md` in a project → have `implementer` commit that file to this thread's branch, then call `pr_publish` as for any finished work. Say in your report that other threads see it only after the branch is merged.

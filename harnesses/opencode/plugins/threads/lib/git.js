@@ -29,3 +29,18 @@ export const isAncestor = (cwd, commit, of) =>
       throw error
     },
   )
+
+// For git and gh calls that may reach the network: they never prompt and never hang.
+export function run(file, args, { cwd, input, timeout = 60_000 } = {}) {
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" }
+  return new Promise((resolve, reject) => {
+    const child = execFile(file, args, { cwd, env, timeout, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
+      if (!error) return resolve(stdout)
+      const why = error.killed ? "timed out" : stderr.trim() || error.message
+      reject(Object.assign(new Error(why), { code: error.code, killed: error.killed, stdout }))
+    })
+    // A command that exits without reading its input must not crash the server.
+    child.stdin.on("error", () => {})
+    child.stdin.end(input)
+  })
+}

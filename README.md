@@ -40,11 +40,13 @@ The plugin adds these tools:
 | `thread_send` | Sends work and returns at once. The report arrives in the main chat by itself. |
 | `thread_status`, `thread_list` | Live progress and the latest report. |
 | `thread_close` | Removes the worktree and archives the session. Keeps the branch and the conversation. |
+| `pr_publish`, `pr_sync` | For threads: push the branch and open or update its pull request; bring in the latest default branch. |
+| `pr_ready`, `pr_merge` | For threads, only when you ask: take it out of draft; merge it. |
 | `escalate` | A thread hands work back to the main chat, which decides where it goes next. |
 
 ## Install for OpenCode
 
-Needs git, Node 22 or newer, and OpenCode 2.
+Needs git, Node 22 or newer, and OpenCode 2. Pull requests also need the GitHub CLI.
 
 ### Let your agent do it
 
@@ -53,7 +55,7 @@ Paste this into OpenCode, or any coding agent that can run commands on your comp
 ```text
 Install workthreads for OpenCode on this computer: https://github.com/billyandco/workthreads
 
-1. Check the requirements: git, Node 22 or newer, OpenCode 2 (`opencode --version`). If one is missing or too old, tell me and stop. Do not install or upgrade it yourself.
+1. Check the requirements: git, Node 22 or newer, OpenCode 2 (`opencode --version`). If one is missing or too old, tell me and stop. Do not install or upgrade it yourself. Also run `gh auth status`: if the GitHub CLI is missing or signed out, tell me that threads cannot open pull requests until I fix that, and go on.
 2. Clone the repository into ~/workthreads. If that folder exists and is this repository, run `git pull --ff-only` in it. If it is anything else, ask me where to clone.
 3. Read the "Install for OpenCode" and "Limits" sections of README.md, and all of harnesses/opencode/install.mjs.
 4. Run `node harnesses/opencode/install.mjs --dry-run`. It writes nothing.
@@ -90,14 +92,39 @@ To update, pull and run the installer again. To undo, copy the backup folder's c
 
 ## Use
 
-Start OpenCode in a git repository with at least one commit.
+The project needs:
+
+- a git repository with at least one commit
+- a GitHub repository as the `origin` remote, and the [GitHub CLI](https://cli.github.com) signed in (`gh auth login`)
+
+If something is missing, the first thread is not started and you get the commands to fix it. To work without GitHub, run `git config threads.pullRequest off` in the project.
+
+Then start OpenCode in the project:
 
 - **Start work:** "Add a dark mode toggle." The orchestrator creates a thread and reports when it is done.
 - **Work inside a thread:** `opencode --session <id>`, with the ID the orchestrator gives you.
 - **Hand work back:** inside a thread, "send this back to the main chat".
 - **Close:** "close thread dark-mode". A short retrospective runs first and may propose lessons; nothing is saved without your approval. "Close it without a retro" skips it.
 
-Threads commit to their own branch. They are told never to push or merge; you do that.
+## Pull requests
+
+Work reaches your default branch only through a pull request on GitHub.
+
+1. A thread finishes and verifies its work, then pushes its branch and opens a **draft** pull request. Later work in the thread updates the same one.
+2. The thread waits. Ask for changes whenever you like.
+3. "Mark it ready" takes it out of draft. If you say "merge it" while it is a draft, the thread asks you first.
+4. "Merge it" merges it, but only if GitHub allows it and no check is failing or still running. A repository without checks merges without them. If the thread pushed something you have not had the chance to see, it shows you the link first.
+
+Conflicts are solved on the thread's branch, never on your default branch. Nothing is force-pushed, and GitHub's protection rules are never bypassed. Your main checkout is not changed: run `git pull` after a merge.
+
+**This publishes your code to the project's GitHub repository without asking each time.** Threads refuse to push commits containing files that look like secrets, such as `.env` or `*.pem`, but that check only looks at file names. If such a file is safe to publish, push the branch yourself once; the thread carries on from there.
+
+| Setting | Values |
+|---|---|
+| `git config threads.pullRequest` | `draft` (default), `ready` (skip the draft step), `off` (local only, unless you ask for one). Anything else counts as `off`. |
+| `git config threads.mergeMethod` | `merge`, `squash` or `rebase`. Default: the first of these the repository allows. |
+
+Add `--global` to set it for every project.
 
 ## What closing protects
 
@@ -114,6 +141,7 @@ Known build and cache folders (`build/`, `node_modules/`, `.dart_tool/` and simi
 ## Limits
 
 - **Isolation is not a security boundary.** File tools and `cd` cannot reach another thread's worktree, but a shell command such as `cat ../other/file` can. The push and merge rules match command text and can be bypassed.
+- Pull requests work with GitHub only, always target the default branch, and are opened in the `origin` repository itself, not from a fork.
 - A worktree with an initialised submodule can only be closed with `keepWorktree`.
 - Permission rules are stored when a thread is created, so changes reach new threads only.
 

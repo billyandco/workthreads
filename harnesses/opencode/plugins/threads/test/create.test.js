@@ -6,9 +6,9 @@ import { setup, git, repo, tmp, commitFile, send } from "./helpers.js"
 
 const branchExists = (dir, b) => { try { git(dir, "show-ref", "--verify", "--quiet", `refs/heads/${b}`); return true } catch { return false } }
 
-test("registers five direct tools with schemas", async () => {
+test("registers the direct tools with schemas", async () => {
   const { tools } = await setup()
-  assert.deepEqual(Object.keys(tools).sort(), ["escalate", "thread_close", "thread_create", "thread_list", "thread_send", "thread_status"])
+  assert.deepEqual(Object.keys(tools).sort(), ["escalate", "pr_merge", "pr_publish", "pr_ready", "pr_sync", "thread_close", "thread_create", "thread_list", "thread_send", "thread_status"])
   for (const t of Object.values(tools)) {
     assert.equal(t.options.codemode, false)
     assert.equal(t.input.type, "object")
@@ -33,7 +33,7 @@ test("create makes worktree, branch, session, permissions and record", async () 
   assert.ok(c.permissions.every((p) => p.effect === "deny"))
   assert.deepEqual(c.permissions.map((p) => `${p.action} ${p.resource}`).sort(), [
     `edit ${w.canonical}/*`, `external_directory ${path.dirname(r.worktree)}/*`, "question *", "shell git -C * merge *", "shell git -C * push *",
-    "shell git merge *", "shell git push *", "thread_* *",
+    "shell gh pr create *", "shell gh pr merge *", "shell gh pr ready *", "shell git merge *", "shell git push *", "thread_* *",
   ].sort())
   assert.ok(!/uncommitted/i.test(out))
 })
@@ -57,7 +57,7 @@ test("invalid input is refused without side effects", async () => {
     assert.match(await call("thread_create", { key: "ok", goal: "g", baseRef }), /baseRef/i)
   }
   assert.equal(w.creates.length, 0)
-  assert.equal(w.storage.size, 0)
+  assert.deepEqual([...w.storage.keys()].filter((k) => k.startsWith("thread/")), [])
   assert.match(await call("thread_create", { key: "x".repeat(48), goal: "g" }), /thread\/x/)
 })
 
@@ -113,7 +113,7 @@ for (const [name, breakIt, re] of [
     assert.ok(!branchExists(w.canonical, "thread/a"))
     assert.ok(branchExists(w.canonical, "keep-me"))
     assert.equal(w.sessions.size, 0)
-    assert.equal(w.storage.size, 0)
+    assert.deepEqual([...w.storage.keys()].filter((k) => k.startsWith("thread/")), [])
     w.fail = {}; w.agents = ["lead"]
     assert.doesNotMatch(await call("thread_create", { key: "a", goal: "g" }), /refused|error/i)
   })

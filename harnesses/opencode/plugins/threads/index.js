@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto"
-import { existsSync } from "node:fs"
+import { existsSync, realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import path from "node:path"
 import { git, gitRaw, succeeds, resolveCommit, isAncestor } from "./lib/git.js"
@@ -7,6 +7,7 @@ import { parseReport } from "./lib/report.js"
 import { redactHook } from "./lib/redact.js"
 import { regenerable, listing, printable, fingerprint } from "./lib/ignored.js"
 import { inProgress, hiddenEdits, strayGitlinks, orphans } from "./lib/worktree.js"
+import { pullRequests } from "./lib/pr.js"
 import { isBusy, register, tree, look } from "./lib/sessions.js"
 import { createHost, rest } from "./lib/watchers.js"
 
@@ -66,6 +67,7 @@ const head = (record, ...lines) =>
     `Session: ${record.sessionID}`,
     `Worktree: ${record.worktree ?? "none (main checkout, read-only)"}`,
     `Branch: ${record.branch ?? "none"}`,
+    ...(record.pr ? [`Pull request: ${record.pr.url} (${record.pr.state})`] : []),
     ...lines,
   ].join("\n")
 
@@ -94,7 +96,10 @@ function permissions(canonical, directory, readonly) {
     deny("question"),
     ...(readonly
       ? [deny("shell"), deny("subagent")]
-      : ["git push *", "git -C * push *", "git merge *", "git -C * merge *"].map((r) => deny("shell", r))),
+      : [
+          "git push *", "git -C * push *", "git merge *", "git -C * merge *",
+          "gh pr create *", "gh pr merge *", "gh pr ready *",
+        ].map((r) => deny("shell", r))),
     deny("edit", `${canonical}/*`),
     // A thread's own worktree is not "external", so this only closes off its siblings.
     ...(readonly ? [deny("edit")] : [deny("external_directory", `${path.dirname(directory)}/*`)]),
@@ -130,9 +135,13 @@ const escalationLines = ({ escalation: e }) => {
   return [e.error ? `Escalation: failed to deliver: ${e.error}` : "Escalation: pending delivery to the main chat"]
 }
 
-function compose(record, prompt, original) {
+function compose(record, prompt, original, mode) {
+  const publish =
+    mode === "off"
+      ? "Do not open a pull request unless the user asks."
+      : "If this turn committed finished, verified work, call `pr_publish` before reporting done. If it says no pull request is possible, report done anyway and say so."
   const rules = record.worktree
-    ? `Commit finished work to branch ${record.branch} through the \`implementer\` subagent. Never push or merge. `
+    ? `Commit finished work to branch ${record.branch} through the \`implementer\` subagent. Never push or merge with git; use the pr_ tools. ${publish} Call \`pr_ready\` or \`pr_merge\` only when the user asks for exactly that. `
     : ""
   return `${prompt}
 
@@ -146,19 +155,66 @@ Status: done | waiting | failed
 Result:
 Evidence:
 Branch:
-Decisions:
+${record.worktree ? "Pull request:\n" : ""}Decisions:
 Files changed:
 Open questions:`
+}
+
+async function homeID(storage, projectID, canonical) {
+  const id = `home/${canonical}`
+  const real = (directory) => {
+    try {
+      return realpathSync(directory)
+    } catch {
+      return directory
+    }
+  }
+  const listed = (await git(canonical, "worktree", "list", "--porcelain", "-z").catch(() => "")).split("\0")
+  const worktrees = new Set(listed.filter((l) => l.startsWith("worktree ")).map((l) => real(l.slice(9))))
+  // Whether open threads under an ID live in this checkout; undefined when there are none.
+  // The same ID can also belong to a clone, or to a project that used to be at this path.
+  const ours = async (candidate) => {
+    let found
+    let after
+    do {
+      const page = await storage.scan({ prefix: `thread/${candidate}/`, after, limit: 100 })
+      for (const { value } of page.entries) {
+        if (!value.worktree || value.status === "closed") continue
+        if (worktrees.has(real(value.worktree))) return true
+        found = false
+      }
+      after = page.next
+    } while (after)
+    return found
+  }
+  try {
+    const known = await storage.get(id)
+    if (known === projectID || (known && (await ours(known)) !== false)) return known
+    let home = projectID
+    if (!(await ours(projectID))) {
+      // Threads made before this was recorded, when the project had no remote yet.
+      const roots = (await git(canonical, "rev-list", "--max-parents=0", "HEAD").catch(() => "")).split("\n").filter(Boolean)
+      for (const root of roots) if (await ours(root)) home = root
+    }
+    await storage.set(id, home)
+    return home
+  } catch (error) {
+    console.error(`[threads] could not look up this project's threads: ${error.message || error._tag}`)
+    return projectID
+  }
 }
 
 export default {
   id: "threads",
   async setup(ctx) {
     const { id: projectID, canonical } = ctx.location.project
-    const prefix = `thread/${projectID}/`
+    // Threads stay under the first ID a checkout had: OpenCode changes a project's ID when a
+    // remote is added, and instances loaded before and after that run side by side.
+    const home = await homeID(ctx.storage, projectID, canonical)
+    const prefix = `thread/${home}/`
     const load = (key) => ctx.storage.get(prefix + key)
     const host = createHost({
-      projectID,
+      projectID: home,
       run: (key, token, signal, kind) => (kind ? runEscalation : run)(key, token, signal),
       resume: () => resume(),
     })
@@ -228,6 +284,8 @@ export default {
       ...extra,
     })
 
+    const pr = pullRequests({ ctx, canonical, records, load, update, claim, head })
+
     async function create({ key, goal, baseRef }) {
       if (typeof key !== "string" || !KEY.test(key) || key === MAIN) {
         return `Refused: key must match ${KEY.source} and must not be "${MAIN}".`
@@ -245,6 +303,8 @@ export default {
         if (await succeeds(canonical, "show-ref", "--verify", "--quiet", ref)) return `Refused: branch ${branch} already exists.`
         const base = await resolveCommit(canonical, baseRef ?? "HEAD")
         if (!base) return `Refused: baseRef "${baseRef}" is not a commit.`
+        const setup = await pr.setup()
+        if (setup.refused) return setup.refused.join("\n")
         const dirty = await git(canonical, "status", "--porcelain")
 
         const { directory } = await ctx.worktree.create({ projectID, name: key, branch: base })
@@ -254,12 +314,14 @@ export default {
           await git(directory, "switch", "-c", branch)
           switched = true
           session = await openSession(key, "lead", directory, false)
-          const record = fresh(key, goal, session, { worktree: directory, branch, baseCommit: base })
+          const record = fresh(key, goal, session, { worktree: directory, branch, baseCommit: base, projectID })
           await ctx.storage.set(prefix + key, record)
           return head(
             record,
             `Created from ${base}.`,
             ...(dirty ? [`Warning: ${canonical} has uncommitted changes; this thread will not see them.`] : []),
+            ...(setup.warning ? [setup.warning] : []),
+            ...(await pr.unpushed(setup.base, base)),
           )
         } catch (error) {
           const left = []
@@ -334,6 +396,7 @@ export default {
         ...(outcome === "interrupted" ? ["The turn was interrupted before it finished."] : []),
         ...(ended?.error?.message ? [`Error: ${ended.error.message}`] : []),
         ...(report.status ? [] : ["Note: report missing (no parseable Status line)."]),
+        ...(status === "done" && (await pr.pending(record)) ? ["Note: the work is not in a pull request yet."] : []),
         "",
         bound(text || "(no reply text)"),
       ]
@@ -609,7 +672,8 @@ export default {
         }
         if (signal?.aborted) return head(record, "Aborted; nothing was sent.")
 
-        const sent = await ctx.session.prompt({ sessionID: record.sessionID, text: compose(record, prompt, original) })
+        const text = compose(record, prompt, original, (await pr.mode()).mode)
+        const sent = await ctx.session.prompt({ sessionID: record.sessionID, text })
         const turn = {
           status: "running",
           concluded: false,
@@ -711,8 +775,9 @@ export default {
       }
       // Read while the reflog still exists; only informative, so never a reason to stay open.
       const lost = await orphans(canonical, worktree).catch(() => ["Note: could not check the reflog for unreferenced commits."])
-      await ctx.worktree.remove({ projectID, directory: worktree, force: false })
+      await ctx.worktree.remove({ projectID: record.projectID ?? home, directory: worktree, force: false })
       if (!kept) return { notes: [`Worktree removed. Branch ${branch} no longer exists.`, ...lost] }
+      if (record.pr) return { notes: [`Worktree removed. Branch ${branch} is kept.`, ...(await pr.fate(record, kept)), ...lost] }
       const merged = (await isAncestor(canonical, kept, main)) ? "merged" : "not merged"
       return { notes: [`Worktree removed. Branch ${branch} is ${merged} into the main checkout's HEAD; it is kept.`, ...lost] }
     }
@@ -872,6 +937,58 @@ export default {
             Object.keys(PACKET),
           ),
           escalate,
+        ),
+      )
+      editor.add(
+        tool(
+          "pr_publish",
+          "For a thread's lead: push the thread's branch and open a GitHub pull request, or push new commits to the open one. Commit first.",
+          schema({
+            title: { type: "string", description: "Required when opening; otherwise replaces the title." },
+            body: { type: "string", description: "Required when opening; otherwise replaces the description." },
+            reopen: { type: "boolean", description: "Only after the user agreed to replace a closed pull request." },
+            userWords: { type: "string", description: "Only when pull requests are turned off: the user's exact words asking for one, from their latest message." },
+          }),
+          pr.publish,
+        ),
+      )
+      editor.add(
+        tool(
+          "pr_sync",
+          "For a thread's lead: merge the latest default branch from GitHub into the thread's branch.",
+          schema({}),
+          pr.sync,
+        ),
+      )
+      editor.add(
+        tool(
+          "pr_ready",
+          "For a thread's lead, only when the user asks: mark the open pull request ready for review, or with undo back to draft.",
+          schema({
+            userWords: {
+              type: "string",
+              description: "Required unless undo: the user's exact words asking to mark it ready. A request to merge is not one.",
+            },
+            undo: { type: "boolean" },
+          }),
+          pr.ready,
+        ),
+      )
+      editor.add(
+        tool(
+          "pr_merge",
+          "For a thread's lead, only when the user asks to merge: merge the pull request. Refused for a version pushed after the user's latest message.",
+          schema(
+            {
+              userWords: { type: "string", description: "The user's exact words asking to merge, from their latest message." },
+              ready: {
+                type: "boolean",
+                description: "Also mark a draft ready. Only after you asked the user about the draft and they agreed.",
+              },
+            },
+            ["userWords"],
+          ),
+          pr.merge,
         ),
       )
     })

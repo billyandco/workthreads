@@ -20,5 +20,6 @@ After pushing, check that GitHub Actions passes on macOS and Linux. It is slower
 
 ## Take extra care with
 - **`thread_close`** (`plugins/threads/index.js`, `lib/ignored.js`, `lib/worktree.js`): it deletes worktrees. When unsure whether something can be lost, refuse. Never pass `force: true`. Test with real git.
+- **`pr_publish` and `pr_merge`** (`plugins/threads/lib/pr.js`): they publish code and change the default branch. Never force-push, never bypass branch protection, and never merge a version the user has not had the chance to see.
 - **`install.mjs`:** it writes to the user's own config. Back up before replacing, and change nothing if the settings cannot be read.
 - **OpenCode's API:** the tests use a fake one (`test/helpers.js`), which can pass while the real one fails. After changing a call to `ctx`, also try it on a private server (`opencode serve --port <port>`) with a throwaway repository, and say in the pull request whether you did.

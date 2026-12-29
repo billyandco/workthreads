@@ -1,7 +1,7 @@
 // Fake plugin ctx modelled on behaviour probed against OpenCode 2.6.7; git is real.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import plugin from "../index.js"
@@ -14,6 +14,8 @@ export function repo({ commit = true } = {}) {
   git(dir, "init", "-q", "-b", "main")
   git(dir, "config", "user.email", "t@example.invalid")
   git(dir, "config", "user.name", "t")
+  // Threads need a GitHub origin unless this is off; github() turns it back on.
+  git(dir, "config", "threads.pullRequest", "off")
   if (commit) commitFile(dir, "a.txt", "a")
   return dir
 }
@@ -31,7 +33,7 @@ export function world({ canonical = repo(), agents = ["lead", "answerer"], optio
   const now = () => ++clock
   const w = {
     canonical, projectID: `proj${++projects}-${process.pid}`, storage: new Map(), sessions: new Map(),
-    prompts: [], creates: [], wtRoot: tmp(), permissions: new Map(), forms: new Map(), removedSessions: [], removedWorktrees: [], archived: [],
+    prompts: [], creates: [], wtRoot: tmp(), permissions: new Map(), forms: new Map(), removedSessions: [], removedWorktrees: [], removedFrom: [], archived: [],
     agents, agentListCalls: 0, agentDelay: 0, fail: {},
     wakes: [], wakeAttempts: 0, synthetic: undefined, deliveryMs: 2,
     behavior: async (s) => w.finish(s, REPORT),
@@ -75,11 +77,12 @@ export function world({ canonical = repo(), agents = ["lead", "answerer"], optio
         git(w.canonical, "worktree", "add", "-q", "--detach", directory, branch ?? "HEAD")
         return { directory }
       },
-      remove: async ({ directory, force }) => {
+      remove: async ({ projectID, directory, force }) => {
         assert.equal(force, false, "worktree.remove must never force")
         boom("worktreeRemove")
         git(w.canonical, "worktree", "remove", directory)
         w.removedWorktrees.push(directory)
+        w.removedFrom.push(projectID)
       },
     },
     session: {
@@ -135,7 +138,7 @@ export function world({ canonical = repo(), agents = ["lead", "answerer"], optio
     }
     return { tools, call, dispose }
   }
-  w.record = (key) => w.storage.get(`thread/${w.projectID}/${key}`)
+  w.record = (key) => w.storage.get(`thread/${w.storage.get(`home/${w.canonical}`) ?? w.projectID}/${key}`)
   w.session = (key) => w.sessions.get(w.record(key).sessionID)
   return w
 }
@@ -165,4 +168,123 @@ export async function turn(w, call, key, prompt, signal) {
     if (found && (found.description.endsWith("waiting") || w.record(key).concluded)) return found
   })
   return wake.text
+}
+
+// Stands in for gh 2.108: JSON state on disk, real shapes and exit codes, head shas read from the bare origin.
+function fakeGh() {
+  const fs = require("node:fs")
+  const { execFileSync } = require("node:child_process")
+  const file = process.env.FAKE_GH
+  const state = JSON.parse(fs.readFileSync(file, "utf8"))
+  const argv = process.argv.slice(2)
+  const flags = {}, words = []
+  const boolean = new Set(["draft", "undo", "merge", "squash", "rebase", "admin", "auto", "delete-branch"])
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === "-R") flags.repo = argv[++i]
+    else if (a.startsWith("--")) {
+      const eq = a.indexOf("=")
+      if (eq > 0) flags[a.slice(2, eq)] = a.slice(eq + 1)
+      else flags[a.slice(2)] = boolean.has(a.slice(2)) ? true : argv[++i]
+    } else words.push(a)
+  }
+  const stdin = flags["body-file"] === "-" ? fs.readFileSync(0, "utf8") : undefined
+  fs.appendFileSync(`${file}.log`, `${JSON.stringify({ argv, stdin, env: [process.env.GH_PROMPT_DISABLED, process.env.GIT_TERMINAL_PROMPT] })}\n`)
+  const save = () => fs.writeFileSync(file, JSON.stringify(state))
+  const fail = (message, code = 1) => { process.stderr.write(`${message}\n`); process.exit(code) }
+  const out = (value) => process.stdout.write(typeof value === "string" ? `${value}\n` : JSON.stringify(value))
+  const only = (object) => {
+    const fields = flags.json.split(",")
+    for (const f of fields) if (!(f in object)) fail(`Unknown JSON field: "${f}"`)
+    return Object.fromEntries(fields.map((f) => [f, object[f]]))
+  }
+  const sha = (branch) => {
+    try {
+      return execFileSync("git", ["--git-dir", state.bare, "rev-parse", "--verify", `refs/heads/${branch}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()
+    } catch {
+      return "0".repeat(40) // a pull request set up before anything was pushed
+    }
+  }
+  const view = (pr) => ({ mergeStateStatus: "CLEAN", statusCheckRollup: [{ __typename: "CheckRun", name: "test", status: "COMPLETED", conclusion: "SUCCESS" }], reviewDecision: "", ...pr, headRefOid: pr.headRefOid ?? sha(pr.headRefName) })
+  const [area, command, target] = words
+  if (state.error) fail(state.error.message, state.error.code)
+  if (area === "repo" && command === "view") {
+    const other = state.others?.[target]
+    if (target !== state.bare && target !== "https://github.com/o/r" && !other) fail(`GraphQL: Could not resolve to a Repository with the name '${target}'. (repository)`)
+    return out(only({ nameWithOwner: "o/r", url: "https://github.com/o/r", defaultBranchRef: { name: "main" }, mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: true, ...state.repo, ...other }))
+  }
+  if (flags.repo !== "o/r") fail("expected -R o/r")
+  if (state.fail?.[command]) fail(state.fail[command])
+  if (area !== "pr") fail(`unknown command ${area}`)
+  if (command === "list") {
+    return out(state.prs.filter((p) => p.headRefName === flags.head && (flags.state === "all" || p.state === "OPEN")).map((p) => only(view(p))))
+  }
+  if (command === "create") {
+    if (state.prs.some((p) => p.headRefName === flags.head && p.state === "OPEN" && !p.isCrossRepository)) fail("a pull request for this branch already exists")
+    const number = state.prs.length + 1
+    const url = `https://github.com/o/r/pull/${number}`
+    state.prs.push({ number, url, state: "OPEN", isDraft: !!flags.draft, headRefName: flags.head, baseRefName: flags.base, title: flags.title, body: stdin, isCrossRepository: false })
+    save()
+    return out(url)
+  }
+  const pr = state.prs.find((p) => p.number === Number(target))
+  if (!pr) fail("GraphQL: Could not resolve to a PullRequest")
+  if (command === "view") {
+    const shown = view(pr)
+    // Successive answers, the last one sticking.
+    if (state.statuses?.length) {
+      shown.mergeStateStatus = state.statuses.length > 1 ? state.statuses.shift() : state.statuses[0]
+      save()
+    }
+    return out(only(shown))
+  }
+  if (command === "edit") {
+    if (flags.title !== undefined) pr.title = flags.title
+    if (stdin !== undefined) pr.body = stdin
+  } else if (command === "ready") {
+    pr.isDraft = !!flags.undo
+  } else if (command === "merge") {
+    if (flags["match-head-commit"] !== view(pr).headRefOid) fail("GraphQL: Head branch was modified")
+    if (state.merge === "email" && flags["author-email"]) fail("GraphQL: Invalid email address (mergePullRequest)")
+    if (state.merge === "fail") fail("GraphQL: Pull Request is not mergeable")
+    if (state.merge !== "queue") Object.assign(pr, { headRefOid: view(pr).headRefOid, state: "MERGED" })
+    save()
+    if (state.merge === "lost") fail("Post \"https://api.github.com/graphql\": read: connection reset by peer")
+    return
+  } else fail(`unknown command pr ${command}`)
+  save()
+}
+
+// Gives the world a bare origin and puts the fake gh first on PATH.
+const PATH = process.env.PATH
+// Written once: macOS scans every new executable on its first run, which is slow.
+let bin
+const install = () => {
+  bin = tmp()
+  writeFileSync(path.join(bin, "gh"), `#!${process.execPath}\n;(${fakeGh})()\n`)
+  chmodSync(path.join(bin, "gh"), 0o755)
+  // Only answers `ssh -G <host>`; github-work is an alias, as in ~/.ssh/config.
+  writeFileSync(path.join(bin, "ssh"), '#!/bin/sh\nfor h; do :; done\n[ "$h" = github-work ] && h=github.com\necho "hostname $h"\n')
+  chmodSync(path.join(bin, "ssh"), 0o755)
+  return bin
+}
+export function github(w) {
+  const dir = tmp()
+  const bare = path.join(dir, "origin.git")
+  const file = path.join(dir, "gh.json")
+  git(dir, "init", "-q", "--bare", "-b", "main", bare)
+  git(w.canonical, "remote", "add", "origin", bare)
+  git(w.canonical, "push", "-q", "origin", "main")
+  git(w.canonical, "config", "--unset", "threads.pullRequest")
+  writeFileSync(file, JSON.stringify({ bare, prs: [] }))
+  Object.assign(process.env, { PATH: `${bin ?? install()}${path.delimiter}${PATH}`, FAKE_GH: file, GIT_CONFIG_GLOBAL: "/dev/null" })
+  const read = () => JSON.parse(readFileSync(file, "utf8"))
+  const calls = () => (existsSync(`${file}.log`) ? readFileSync(`${file}.log`, "utf8").trim().split("\n").map(JSON.parse) : [])
+  return {
+    dir, bare, read, calls,
+    set: (patch) => writeFileSync(file, JSON.stringify({ ...read(), ...patch })),
+    pr: (number, patch) => { const s = read(); Object.assign(s.prs[number - 1], patch); writeFileSync(file, JSON.stringify(s)) },
+    ran: (command) => calls().filter((c) => c.argv[0] === "pr" && c.argv[1] === command),
+    head: (branch) => { try { return git(bare, "rev-parse", "--verify", `refs/heads/${branch}`) } catch { return undefined } },
+  }
 }

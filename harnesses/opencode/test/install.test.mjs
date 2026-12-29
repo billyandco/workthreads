@@ -32,6 +32,10 @@ test("fresh install fills every placeholder", () => {
   const settings = JSON.parse(s.read("opencode.json"))
   assert.equal(settings.default_agent, "orchestrator")
   assert.deepEqual(settings.instructions, [`${s.config}/lessons.md`])
+  for (const action of ["escalate", "pr_publish", "pr_sync", "pr_ready", "pr_merge"]) {
+    assert.ok(settings.permissions.some((p) => p.action === action && p.resource === "*" && p.effect === "deny"), action)
+  }
+  assert.ok(existsSync(path.join(s.config, "plugins/threads/lib/pr.js")))
   assert.equal(s.backups().length, 0)
 })
 

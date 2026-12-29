@@ -254,7 +254,8 @@ for (const [name, pid, watched] of [["another live server", process.ppid, false]
     s.w.storage.set(`thread/${s.w.projectID}/a`, { ...s.w.record("a"), server: pid })
     finish(s.w)
     await s.w.instance()
-    await sleep(60)
+    if (watched) await until(() => s.w.wakes.length)
+    else await sleep(60)
     assert.equal(s.w.wakes.length, watched ? 1 : 0)
   })
 }
