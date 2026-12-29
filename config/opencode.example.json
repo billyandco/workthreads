@@ -1,0 +1,13 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "orchestrator",
+  "instructions": ["{{CONFIG_DIR}}/lessons.md"],
+  "agents": {
+    "explore": { "disabled": true },
+    "general": { "disabled": true }
+  },
+  "permissions": [
+    { "action": "thread_*", "resource": "*", "effect": "deny" },
+    { "action": "escalate", "resource": "*", "effect": "deny" }
+  ]
+}

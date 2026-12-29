@@ -1,0 +1,97 @@
+# opencode-worktree-threads
+
+An orchestrator for [OpenCode](https://opencode.ai). You talk to one main chat. It sends each piece of work to a persistent **thread**, which has its own session, git worktree and branch. The main chat stays free while threads work, and tells you when they report back.
+
+> Tested with OpenCode **2.6.7** only. The plugin relies on behaviour that other versions may change. Run the tests and try it on a throwaway repo after upgrading OpenCode.
+
+## How it works
+
+```mermaid
+flowchart LR
+  you([You]) <--> orch[orchestrator]
+  orch -- thread_send --> lead1[lead · thread/a]
+  orch -- thread_send --> lead2[lead · thread/b]
+  lead1 -- report / escalate --> orch
+  lead1 --> sub[scout · implementer · checker]
+  orch -. questions .-> ro[answerer · read-only]
+```
+
+| Agent | Job |
+|---|---|
+| `orchestrator` | Picks or creates a thread, writes its prompt, reports the result. Cannot read or edit files. |
+| `lead` | Runs one thread: sizes the task, plans, briefs subagents, verifies their work. Does not edit project files. |
+| `implementer` | The agent that changes files. Failing tests first, then code. |
+| `scout`, `checker` | Read-only: find where a change belongs; check a diff against one concern. |
+| `answerer` | Read-only answers about the main checkout and the thread worktrees. |
+
+The plugin adds these tools:
+
+| Tool | What it does |
+|---|---|
+| `thread_create` | New worktree and session on branch `thread/<key>`. `baseRef: "thread/<other>"` builds on another thread's unmerged work. |
+| `thread_send` | Sends work and returns at once. The report arrives in the main chat by itself. |
+| `thread_status`, `thread_list` | Live progress and the latest report. |
+| `thread_close` | Removes the worktree and archives the session. Keeps the branch and the conversation. |
+| `escalate` | A thread hands work back to the main chat, which decides where it goes next. |
+
+## Install
+
+Needs git, Node 22 or newer, and OpenCode 2.
+
+```sh
+git clone <this repo> && cd opencode-worktree-threads
+node install.mjs --dry-run
+node install.mjs --model <provider/model>
+opencode service restart
+```
+
+The installer copies agents, skills and the plugin into your OpenCode config folder. **It replaces agents and skills that have the same name**, after copying the old ones to a `backup-<date>` folder there. It adds the settings it needs to `opencode.json` and keeps the rest of the file. It also:
+
+- makes `orchestrator` the default agent (`--keep-default-agent` to skip)
+- disables the built-in `explore` and `general` agents, which `scout` and `implementer` replace
+
+All agents use one model. `checker` uses that model's `max` variant; if yours has none, remove `#max` in `agents/checker.md`.
+
+To update, pull and run the installer again. To undo, copy the backup folder's contents back.
+
+## Use
+
+Start OpenCode in a git repository with at least one commit.
+
+- **Start work:** "Add a dark mode toggle." The orchestrator creates a thread and reports when it is done.
+- **Work inside a thread:** `opencode --session <id>`, with the ID the orchestrator gives you.
+- **Hand work back:** inside a thread, "send this back to the main chat".
+- **Close:** "close thread dark-mode". A short retrospective runs first and may propose lessons; nothing is saved without your approval. "Close it without a retro" skips it.
+
+Threads commit to their own branch. They are told never to push or merge; you do that.
+
+## What closing protects
+
+`thread_close` never deletes a branch or a session. It refuses when the worktree has:
+
+- uncommitted or untracked files, including edits hidden by `skip-worktree` or `assume-unchanged`
+- a merge, rebase, cherry-pick, revert or bisect in progress
+- files in an uninitialised submodule folder
+- a checked-out commit that neither the thread's branch nor the main checkout reaches
+- ignored files that are not known build output, such as `.env`, until you have seen the list and agreed
+
+Known build and cache folders (`build/`, `node_modules/`, `.dart_tool/` and similar) are deleted without asking, **with everything in them**. See `plugins/threads/lib/ignored.js`.
+
+## Limits
+
+- **Isolation is not a security boundary.** File tools and `cd` cannot reach another thread's worktree, but a shell command such as `cat ../other/file` can. The push and merge rules match command text and can be bypassed.
+- A worktree with an initialised submodule can only be closed with `keepWorktree`.
+- Permission rules are stored when a thread is created, so changes reach new threads only.
+- The plugin is specific to OpenCode: it uses its session, tool and storage APIs. The agents and skills are plain prompts and can be adapted to other tools.
+
+## Develop
+
+```sh
+node --test
+```
+
+Tests use real git and a fake OpenCode. A fake cannot prove the real API behaves the same, so also try changes on a private server (`opencode serve --port <port>`) with a throwaway repo.
+
+## License
+
+MIT
