@@ -1,10 +1,14 @@
 {
-  "name": "opencode-worktree-threads",
+  "name": "worktree-threads",
   "version": "0.1.0",
   "private": true,
-  "description": "An orchestrator for OpenCode: one main chat that routes work to persistent threads, each in its own git worktree.",
+  "description": "One main chat that routes coding work to persistent threads, each in its own git worktree. Supports OpenCode.",
   "license": "MIT",
   "type": "module",
-  "engines": { "node": ">=22" },
-  "scripts": { "test": "node --test", "install:opencode": "node install.mjs" }
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
 }

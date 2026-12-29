@@ -1,8 +1,16 @@
-# opencode-worktree-threads
+# worktree-threads
 
-An orchestrator for [OpenCode](https://opencode.ai). You talk to one main chat. It sends each piece of work to a persistent **thread**, which has its own session, git worktree and branch. The main chat stays free while threads work, and tells you when they report back.
+An orchestrator for AI coding tools. You talk to one main chat. It sends each piece of work to a persistent **thread**, which has its own session, git worktree and branch. The main chat stays free while threads work, and tells you when they report back.
 
-> Tested with OpenCode **2.6.7** only. The plugin relies on behaviour that other versions may change. Run the tests and try it on a throwaway repo after upgrading OpenCode.
+## Supported tools
+
+| Tool | Status | Folder |
+|---|---|---|
+| [OpenCode](https://opencode.ai) | Works. Tested with **2.6.7** only. | `harnesses/opencode` |
+
+Other tools are planned, not built. See [Adding another tool](#adding-another-tool).
+
+> The OpenCode plugin relies on behaviour that other versions may change. Run the tests and try it on a throwaway repo after upgrading OpenCode.
 
 ## How it works
 
@@ -34,14 +42,14 @@ The plugin adds these tools:
 | `thread_close` | Removes the worktree and archives the session. Keeps the branch and the conversation. |
 | `escalate` | A thread hands work back to the main chat, which decides where it goes next. |
 
-## Install
+## Install for OpenCode
 
 Needs git, Node 22 or newer, and OpenCode 2.
 
 ```sh
-git clone <this repo> && cd opencode-worktree-threads
-node install.mjs --dry-run
-node install.mjs --model <provider/model>
+git clone <this repo> && cd worktree-threads
+node harnesses/opencode/install.mjs --dry-run
+node harnesses/opencode/install.mjs --model <provider/model>
 opencode service restart
 ```
 
@@ -50,7 +58,7 @@ The installer copies agents, skills and the plugin into your OpenCode config fol
 - makes `orchestrator` the default agent (`--keep-default-agent` to skip)
 - disables the built-in `explore` and `general` agents, which `scout` and `implementer` replace
 
-All agents use one model. `checker` uses that model's `max` variant; if yours has none, remove `#max` in `agents/checker.md`.
+All agents use one model. `checker` uses that model's `max` variant; if yours has none, remove `#max` in `harnesses/opencode/agents/checker.md`.
 
 To update, pull and run the installer again. To undo, copy the backup folder's contents back.
 
@@ -75,14 +83,22 @@ Threads commit to their own branch. They are told never to push or merge; you do
 - a checked-out commit that neither the thread's branch nor the main checkout reaches
 - ignored files that are not known build output, such as `.env`, until you have seen the list and agreed
 
-Known build and cache folders (`build/`, `node_modules/`, `.dart_tool/` and similar) are deleted without asking, **with everything in them**. See `plugins/threads/lib/ignored.js`.
+Known build and cache folders (`build/`, `node_modules/`, `.dart_tool/` and similar) are deleted without asking, **with everything in them**. See `harnesses/opencode/plugins/threads/lib/ignored.js`.
 
 ## Limits
 
 - **Isolation is not a security boundary.** File tools and `cd` cannot reach another thread's worktree, but a shell command such as `cat ../other/file` can. The push and merge rules match command text and can be bypassed.
 - A worktree with an initialised submodule can only be closed with `keepWorktree`.
 - Permission rules are stored when a thread is created, so changes reach new threads only.
-- The plugin is specific to OpenCode: it uses its session, tool and storage APIs. The agents and skills are plain prompts and can be adapted to other tools.
+
+## Adding another tool
+
+Each tool gets its own folder under `harnesses/`, with its own agents, installer and tests. What carries over from OpenCode:
+
+- **Mostly reusable:** the agent and skill prompts, apart from tool names, paths and permission rules, and the git safety checks in `plugins/threads/lib/` (`git.js`, `ignored.js`, `worktree.js`).
+- **Has to be written for each tool:** creating and resuming sessions, sending a prompt, noticing that a session has finished, waking the main chat, storing thread records, and enforcing permissions.
+
+Shared code should move out of `harnesses/opencode` when a second tool needs it.
 
 ## Develop
 
