@@ -62,7 +62,7 @@ Install workthreads for OpenCode on this computer: https://github.com/billyandco
    - what would change in my opencode.json
    Then ask me two things: which model to use, as provider/model (suggest the one I already use), and whether the orchestrator may become my default agent. Wait for my answers.
 6. Run `node harnesses/opencode/install.mjs --model <my answer>`. Add `--keep-default-agent` if I said no.
-7. Check it: `opencode debug agents` lists orchestrator, lead, implementer, scout, checker and answerer.
+7. Check it: `opencode debug agents --standalone` lists orchestrator, lead, implementer, scout, checker and answerer.
 8. Tell me what was installed, where the backup is, and to run `opencode service restart` myself. Do not run it: it could end this session.
 
 If a step fails, show me the exact error and stop. Do not edit my config by hand or work around the installer. If I have an opencode.jsonc, the installer leaves it alone: show me what to add and let me decide.
