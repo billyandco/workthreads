@@ -46,12 +46,38 @@ The plugin adds these tools:
 
 Needs git, Node 22 or newer, and OpenCode 2.
 
+### Let your agent do it
+
+Paste this into OpenCode, or any coding agent that can run commands on your computer:
+
+```text
+Install workthreads for OpenCode on this computer: https://github.com/billyandco/workthreads
+
+1. Check the requirements: git, Node 22 or newer, OpenCode 2 (`opencode --version`). If one is missing or too old, tell me and stop. Do not install or upgrade it yourself.
+2. Clone the repository into ~/workthreads. If that folder exists and is this repository, run `git pull --ff-only` in it. If it is anything else, ask me where to clone.
+3. Read the "Install for OpenCode" and "Limits" sections of README.md, and all of harnesses/opencode/install.mjs.
+4. Run `node harnesses/opencode/install.mjs --dry-run`. It writes nothing.
+5. Stop and show me:
+   - which of my existing agents, skills and plugins would be replaced
+   - what would change in my opencode.json
+   Then ask me two things: which model to use, as provider/model (suggest the one I already use), and whether the orchestrator may become my default agent. Wait for my answers.
+6. Run `node harnesses/opencode/install.mjs --model <my answer>`. Add `--keep-default-agent` if I said no.
+7. Check it: `opencode debug agents` lists orchestrator, lead, implementer, scout, checker and answerer.
+8. Tell me what was installed, where the backup is, and to run `opencode service restart` myself. Do not run it: it could end this session.
+
+If a step fails, show me the exact error and stop. Do not edit my config by hand or work around the installer. If I have an opencode.jsonc, the installer leaves it alone: show me what to add and let me decide.
+```
+
+### Do it yourself
+
 ```sh
 git clone https://github.com/billyandco/workthreads.git && cd workthreads
 node harnesses/opencode/install.mjs --dry-run
 node harnesses/opencode/install.mjs --model <provider/model>
 opencode service restart
 ```
+
+### What the installer changes
 
 The installer copies agents, skills and the plugin into your OpenCode config folder. **It replaces agents and skills that have the same name**, after copying the old ones to a `backup-<date>` folder there. It adds the settings it needs to `opencode.json` and keeps the rest of the file. It also:
 
