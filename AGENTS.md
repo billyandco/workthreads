@@ -6,7 +6,8 @@ For coding agents changing this repository. To install it instead, see README.md
 1. Run `node --test` from the repository root. It takes a few seconds.
 2. Every test must pass. If one fails, do not push and do not open a pull request. Fix the cause, then run the whole suite again.
 3. Never skip, delete or loosen a test to make it pass. If you think a test is wrong, say so and ask.
-4. Put the final `pass` and `fail` counts in the pull request description.
+4. Opening a pull request → raise the version first. Follow `.claude/skills/bump-version/SKILL.md`: it picks major, minor or patch. GitHub rejects a pull request that does not raise it by exactly one step.
+5. Put the final `pass` and `fail` counts and the version line in the pull request description.
 
 After pushing, check that GitHub Actions passes on macOS and Linux. It is slower than your machine, so a test that depends on speed can fail only there. Fix the test's timing assumption; do not just run it again.
 
