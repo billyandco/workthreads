@@ -1,4 +1,4 @@
-# worktree-threads
+# workthreads
 
 An orchestrator for AI coding tools. You talk to one main chat. It sends each piece of work to a persistent **thread**, which has its own session, git worktree and branch. The main chat stays free while threads work, and tells you when they report back.
 
@@ -47,7 +47,7 @@ The plugin adds these tools:
 Needs git, Node 22 or newer, and OpenCode 2.
 
 ```sh
-git clone <this repo> && cd worktree-threads
+git clone https://github.com/billyandco/workthreads.git && cd workthreads
 node harnesses/opencode/install.mjs --dry-run
 node harnesses/opencode/install.mjs --model <provider/model>
 opencode service restart

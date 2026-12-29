@@ -1,5 +1,5 @@
 {
-  "name": "worktree-threads",
+  "name": "workthreads",
   "version": "0.1.0",
   "private": true,
   "description": "One main chat that routes coding work to persistent threads, each in its own git worktree. Supports OpenCode.",
