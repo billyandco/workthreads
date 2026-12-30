@@ -164,7 +164,7 @@ async function homeID(storage, projectID, canonical) {
   const id = `home/${canonical}`
   const real = (directory) => {
     try {
-      return realpathSync(directory)
+      return process.platform === "win32" ? realpathSync.native(directory) : realpathSync(directory)
     } catch {
       return directory
     }

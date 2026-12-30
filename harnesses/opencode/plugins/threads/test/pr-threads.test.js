@@ -186,6 +186,17 @@ test("an SSH host alias in the origin URL is resolved", async () => {
   }
 })
 
+test("a Windows drive path is not treated as an SSH host", async () => {
+  for (const origin of ["C:\\Users\\x\\repo", "C:/Users/x/repo"]) {
+    const { create } = await fresh((w, gh) => {
+      git(w.canonical, "remote", "set-url", "origin", origin)
+      gh.set({ bare: origin })
+    })
+    const out = await create()
+    assert.doesNotMatch(out, /Refused|Warning/, origin)
+  }
+})
+
 test("closing counts local work even when the merged version was never fetched", async () => {
   const s = await thread()
   await s.publish()

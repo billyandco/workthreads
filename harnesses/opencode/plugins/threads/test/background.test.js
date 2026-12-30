@@ -115,7 +115,8 @@ test("a transient failure is retried with a bound", async (t) => {
   n.w.synthetic = async () => { throw new Error("db locked") }
   await started(n)
   finish(n.w)
-  await sleep(150)
+  await until(() => n.w.wakeAttempts >= 4, 3000)
+  await sleep(50)
   assert.equal(n.w.wakeAttempts, 4)
   assert.match(await send(n.call, "a"), /^Previous report:/m)
 })

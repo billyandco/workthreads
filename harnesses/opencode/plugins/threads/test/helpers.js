@@ -306,7 +306,11 @@ export function pathWithOnlyGit() {
   let found
   if (process.platform === "win32") found = execFileSync("where", ["git"], { encoding: "utf8" }).split(/\r?\n/)[0].trim()
   else found = execFileSync("/usr/bin/which", ["git"], { encoding: "utf8" }).trim()
-  if (process.platform === "win32") return path.dirname(found)
+  if (process.platform === "win32") {
+    const dir = path.dirname(found)
+    const bin = path.resolve(dir, "../mingw64/bin")
+    return existsSync(bin) ? dir + path.delimiter + bin : dir
+  }
   symlinkSync(found, path.join(binDir, "git"))
   return binDir
 }
