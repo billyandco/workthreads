@@ -1,9 +1,10 @@
 // Fake plugin ctx modelled on behaviour probed against OpenCode 2.6.7; git is real.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
+import { DatabaseSync } from "node:sqlite"
 import plugin from "../index.js"
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -30,15 +31,78 @@ export function commitFile(dir, name, body) {
 let projects = 0
 export const REPORT = "Status: done\nResult: ok\nEvidence: ran it\nBranch: thread/x\nDecisions:\n- chose A\nFiles changed:\n- a.txt\nOpen questions: none"
 
-export function world({ canonical = repo(), agents = ["lead", "answerer"], options = {} } = {}) {
+export function world({ canonical = repo(), agents = ["lead", "answerer"], options = {}, projectID } = {}) {
   let clock = 1000, seq = 0
   const now = () => ++clock
+  const id = projectID ?? `proj${++projects}-${process.pid}`
+  const dbPath = path.join(tmp(), "opencode.db")
+  const db = new DatabaseSync(dbPath)
+  db.exec(`CREATE TABLE \`project\` (
+    \`id\` text PRIMARY KEY,
+    \`worktree\` text NOT NULL,
+    \`vcs\` text,
+    \`name\` text,
+    \`icon_url\` text,
+    \`icon_url_override\` text,
+    \`icon_color\` text,
+    \`time_created\` integer NOT NULL,
+    \`time_updated\` integer NOT NULL,
+    \`time_initialized\` integer,
+    \`sandboxes\` text NOT NULL,
+    \`commands\` text,
+    \`time_active\` integer DEFAULT 0 NOT NULL,
+    \`time_archived\` integer
+  )`)
+  db.prepare("insert into project (id, worktree, time_created, time_updated, sandboxes) values (?, ?, ?, ?, ?)").run(id, canonical, Date.now(), Date.now(), "[]")
+  db.close()
   const w = {
-    canonical, projectID: `proj${++projects}-${process.pid}`, storage: new Map(), sessions: new Map(),
+    canonical, projectID: id, dbPath, location: undefined, storage: new Map(), sessions: new Map(),
     prompts: [], creates: [], wtRoot: tmp(), permissions: new Map(), forms: new Map(), removedSessions: [], removedWorktrees: [], removedFrom: [], archived: [],
     agents, agentListCalls: 0, agentDelay: 0, fail: {},
     wakes: [], wakeAttempts: 0, synthetic: undefined, deliveryMs: 2,
     behavior: async (s) => w.finish(s, REPORT),
+  }
+  w.projectRow = () => {
+    const conn = new DatabaseSync(w.dbPath)
+    try {
+      const row = conn.prepare("select id, worktree from project where id = ?").get(w.projectID)
+      return row ? { id: row.id, worktree: row.worktree } : undefined
+    } finally {
+      conn.close()
+    }
+  }
+  w.patchProject = ({ canonical: target }) => {
+    assert.ok(typeof target === "string" && path.isAbsolute(target), "PATCH canonical must be an absolute path")
+    const conn = new DatabaseSync(w.dbPath)
+    try {
+      const { changes } = conn.prepare("update project set worktree = ?, time_updated = ? where id = ?").run(target, Date.now(), w.projectID)
+      assert.equal(Number(changes), 1, `no project row for ${w.projectID}`)
+    } finally {
+      conn.close()
+    }
+    return w.projectRow()
+  }
+  const rememberedFolder = (pid) => {
+    const conn = new DatabaseSync(w.dbPath)
+    try {
+      const row = conn.prepare("select worktree from project where id = ?").get(pid)
+      // A project the server has not seen before starts in the current folder.
+      return row?.worktree ?? w.canonical
+    } finally {
+      conn.close()
+    }
+  }
+  const existingRemembered = (pid) => {
+    const dir = rememberedFolder(pid)
+    let isDir = false
+    try { isDir = statSync(dir).isDirectory() } catch { isDir = false }
+    if (!isDir) {
+      const error = new Error(`Worktree.DirectoryUnavailableError: ${dir} is not available`)
+      error.name = "Worktree.DirectoryUnavailableError"
+      error._tag = "Worktree.DirectoryUnavailableError"
+      throw error
+    }
+    return dir
   }
   const msg = (s, m) => { const full = { id: `msg_${String(++seq).padStart(6, "0")}`, time: { created: now() }, ...m }; s.messages.push(full); return full }
   w.msg = msg
@@ -58,8 +122,8 @@ export function world({ canonical = repo(), agents = ["lead", "answerer"], optio
   const boom = (name) => { if (w.fail[name]) throw new Error(w.fail[name]) }
 
   w.ctx = () => ({
-    options: { pollIntervalMs: 5, retryMs: 2, agentWaitMs: 200, ...options, ...w.ctxOptions },
-    location: { directory: w.canonical, project: { id: w.projectID, directory: w.canonical, canonical: w.canonical } },
+    options: { pollIntervalMs: 5, retryMs: 2, agentWaitMs: 200, ...options, dbPath: w.dbPath, ...w.ctxOptions },
+    location: w.location ?? { directory: w.canonical, project: { id: w.projectID, directory: w.canonical, canonical: w.canonical } },
     storage: {
       get: async (k) => structuredClone(w.storage.get(k)),
       set: async (k, v) => { boom("storageSet"); w.storage.set(k, structuredClone(v)) },
@@ -76,13 +140,13 @@ export function world({ canonical = repo(), agents = ["lead", "answerer"], optio
         boom("worktreeCreate")
         assert.equal(projectID, w.projectID)
         const directory = path.join(w.wtRoot, name)
-        git(w.canonical, "worktree", "add", "-q", "--detach", directory, branch ?? "HEAD")
+        git(existingRemembered(projectID), "worktree", "add", "-q", "--detach", directory, branch ?? "HEAD")
         return { directory }
       },
       remove: async ({ projectID, directory, force }) => {
         assert.equal(force, false, "worktree.remove must never force")
         boom("worktreeRemove")
-        git(w.canonical, "worktree", "remove", directory)
+        git(existingRemembered(projectID), "worktree", "remove", directory)
         w.removedWorktrees.push(directory)
         w.removedFrom.push(projectID)
       },

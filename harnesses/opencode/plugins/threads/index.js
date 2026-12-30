@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { existsSync, realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import path from "node:path"
-import { git, gitRaw, succeeds, resolveCommit, isAncestor, pathKey, samePath } from "./lib/git.js"
+import { git, gitRaw, succeeds, resolveCommit, isAncestor, pathKey, samePath, sameFolder } from "./lib/git.js"
 import { parseReport } from "./lib/report.js"
 import { redactHook } from "./lib/redact.js"
 import { regenerable, listing, printable, fingerprint } from "./lib/ignored.js"
@@ -204,6 +204,61 @@ async function homeID(storage, projectID, canonical) {
   }
 }
 
+// The folder OpenCode remembers for a project, read without changing it.
+async function rememberedFolder(ctx, projectID) {
+  const file =
+    ctx.options?.dbPath ||
+    (process.env.OPENCODE_DB && process.env.OPENCODE_DB !== ":memory:"
+      ? process.env.OPENCODE_DB
+      : path.join(process.env.XDG_DATA_HOME || path.join(homedir(), ".local/share"), "opencode", "opencode.db"))
+  if (!existsSync(file)) return undefined
+  let db
+  try {
+    const { DatabaseSync } = await import("node:sqlite")
+    db = new DatabaseSync(file, { readOnly: true, timeout: 2000 })
+    const row = db.prepare("select worktree from project where id = ?").get(projectID)
+    return typeof row?.worktree === "string" ? row.worktree : undefined
+  } catch (error) {
+    console.error(`[threads] could not read the remembered project folder: ${error.message || error._tag}`)
+    return undefined
+  } finally {
+    try {
+      db?.close()
+    } catch (error) {
+      console.error(`[threads] could not close the OpenCode database: ${error.message || error._tag}`)
+    }
+  }
+}
+
+// A linked worktree shares its main clone's common git directory.
+async function sameClone(remembered, canonical) {
+  if (!existsSync(remembered)) return false
+  if (sameFolder(remembered, canonical)) return true
+  try {
+    const [a, b] = await Promise.all([
+      git(remembered, "rev-parse", "--path-format=absolute", "--git-common-dir"),
+      git(canonical, "rev-parse", "--path-format=absolute", "--git-common-dir"),
+    ])
+    return sameFolder(a, b)
+  } catch {
+    return false
+  }
+}
+
+function cloneRefusal({ canonical, remembered, missing, projectID }) {
+  return [
+    "Refused: OpenCode has remembered a different folder for this project, so it would create the thread's worktree there, not in the folder you are in.",
+    `Current folder: ${canonical}`,
+    `Remembered folder: ${remembered}${missing ? " (missing)" : ""}`,
+    "To switch OpenCode to the current folder, run:",
+    `  opencode api project.update --param projectID=${projectID} --data '${JSON.stringify({ canonical })}'`,
+    "If OpenCode is running as a standalone server (opencode serve), add --server <url> and set OPENCODE_PASSWORD to its password.",
+    "Then call thread_create again.",
+    "This plugin did not change the remembered folder.",
+    "Threads opened in the other clone may be affected: both clones share one project ID, so switching where OpenCode runs worktrees can affect threads started in the other clone.",
+  ].join("\n")
+}
+
 export default {
   id: "threads",
   async setup(ctx) {
@@ -295,6 +350,13 @@ export default {
         const existing = await load(key)
         if (existing && existing.status !== "closed") {
           return head(existing, `Refused: thread "${key}" already exists. Use thread_send.`)
+        }
+        const remembered = await rememberedFolder(ctx, projectID)
+        if (remembered !== undefined) {
+          const missing = !existsSync(remembered)
+          if (missing || !(await sameClone(remembered, canonical))) {
+            return cloneRefusal({ canonical, remembered, missing, projectID })
+          }
         }
         if (!(await succeeds(canonical, "rev-parse", "--git-dir"))) return `Error: ${canonical} is not a git repository.`
         if (!(await resolveCommit(canonical, "HEAD"))) return `Error: ${canonical} has no commits yet; commit something first.`
