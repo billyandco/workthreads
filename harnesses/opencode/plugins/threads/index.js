@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto"
-import { existsSync, realpathSync } from "node:fs"
+import { existsSync, readdirSync, realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import path from "node:path"
 import { git, gitRaw, succeeds, resolveCommit, isAncestor, pathKey, samePath, sameFolder } from "./lib/git.js"
@@ -14,6 +14,7 @@ import { MAX_TRIES, randomSuffix, branchFor, folderFor } from "./lib/naming.js"
 
 const MAIN = "main-readonly"
 const KEY = /^[a-z0-9][a-z0-9-]{0,47}$/
+const MAX_BASE_REF = 255
 const LIMIT = 8000
 const MARK = "[Thread report, not typed by the user]"
 const ESCALATION = "[Thread escalation, not typed by the user]"
@@ -74,6 +75,19 @@ const head = (record, ...lines) =>
 
 // Where OpenCode puts worktrees.
 const worktreeRoot = () => path.join(process.env.XDG_DATA_HOME || path.join(homedir(), ".local/share"), "opencode/worktree")
+
+// OpenCode keeps worktrees one level down, under a per-project folder.
+function folderTaken(folder) {
+  const root = worktreeRoot()
+  if (existsSync(path.join(root, folder))) return true
+  let entries
+  try {
+    entries = readdirSync(root, { withFileTypes: true })
+  } catch {
+    return false
+  }
+  return entries.some((entry) => existsSync(path.join(root, entry.name, folder)))
+}
 
 function permissions(canonical, directory, readonly) {
   const deny = (action, resource = "*") => ({ action, resource, effect: "deny" })
@@ -374,7 +388,7 @@ export default {
           const taken =
             (await succeeds(canonical, "show-ref", "--verify", "--quiet", `refs/heads/${candidate}`)) ||
             (await succeeds(canonical, "show-ref", "--verify", "--quiet", `refs/remotes/origin/${candidate}`)) ||
-            existsSync(path.join(worktreeRoot(), folder)) ||
+            folderTaken(folder) ||
             (await worktrees()).includes(folder)
           if (!taken) picked = { branch: candidate, name: folder }
         }
@@ -382,7 +396,7 @@ export default {
         const { branch, name } = picked
         const ref = `refs/heads/${branch}`
         const base = await resolveBase(baseRef)
-        if (!base) return `Refused: baseRef "${baseRef}" is not a thread, branch or commit.`
+        if (!base) return `Refused: baseRef "${bound(String(baseRef), 120)}" is not a thread, branch or commit.`
         const setup = await pr.setup()
         if (setup.refused) return setup.refused.join("\n")
         const dirty = await git(canonical, "status", "--porcelain")
@@ -418,7 +432,7 @@ export default {
 
     async function resolveBase(baseRef) {
       if (baseRef === undefined) return resolveCommit(canonical, "HEAD")
-      if (typeof baseRef !== "string" || !baseRef) return undefined
+      if (typeof baseRef !== "string" || !baseRef || baseRef.length > MAX_BASE_REF) return undefined
       const all = await records()
       const byKey = all.find((r) => r.key === baseRef && r.branch)
       if (byKey) return resolveCommit(canonical, `refs/heads/${byKey.branch}`)
@@ -981,6 +995,7 @@ export default {
               goal: { type: "string", description: "What this thread is for." },
               baseRef: {
                 type: "string",
+                maxLength: MAX_BASE_REF,
                 description:
                   "Thread key, branch or commit to start from. Default: the main checkout's HEAD. A thread key wins over a git branch of the same name. thread/<key> uses the exact branch if it exists, else the thread's stored branch, to build on another thread's unmerged work.",
               },
