@@ -5,6 +5,9 @@ import path from "node:path"
 import { homedir } from "node:os"
 import { setup, send, turn, git, commitFile } from "./helpers.js"
 
+// Windows filenames cannot contain double quotes.
+const UNICODE = process.platform === "win32" ? " my sécret k.key" : ' my sécret "k".key'
+
 async function withThread(ignore) {
   const s = await setup()
   if (ignore) commitFile(s.w.canonical, ".gitignore", ignore)
@@ -90,7 +93,7 @@ for (const [name, ignore, file, listed = file] of [
   ["a segment that only contains a directory name", "*.bin\n", "mybuild/x.bin"],
   ["an unknown ignored directory", "data/\n", "data/db", "data/"],
   ["a directory that does not match itself", "*.sqlite\n", "data/a.sqlite"],
-  ["a name with spaces and unicode", "*.key\n", " my sécret \"k\".key"],
+  ["a name with spaces and unicode", "*.key\n", UNICODE],
 ]) {
   test(`ignored files refused: ${name}`, async () => {
     const { w, call, wt } = await withThread(ignore)
@@ -202,7 +205,7 @@ for (const xdg of ["/custom/data", "", undefined]) {
     const { w, call } = await setup()
     await send(call, "main-readonly", "q")
     const root = xdg || path.join(homedir(), ".local/share")
-    assert.deepEqual(rules(w.creates[0]), [{ action: "external_directory", resource: `${root}/opencode/worktree/*`, effect: "allow" }])
+    assert.deepEqual(rules(w.creates[0]), [{ action: "external_directory", resource: `${path.join(root, "opencode/worktree")}/*`, effect: "allow" }])
     const all = w.creates[0].permissions.map((p) => `${p.effect} ${p.action} ${p.resource}`)
     assert.ok(all.indexOf("deny * *") < all.findIndex((p) => p.startsWith("allow external_directory")))
     assert.ok(all.includes("deny read *.env") && all.includes("deny read *.env.*"))

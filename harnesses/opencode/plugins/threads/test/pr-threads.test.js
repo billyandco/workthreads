@@ -1,10 +1,9 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
-import { mkdirSync, symlinkSync } from "node:fs"
-import { execFileSync } from "node:child_process"
+import { mkdirSync } from "node:fs"
 import { parseReport } from "../lib/report.js"
-import { setup, world, repo, github, turn, git, commitFile, tmp, REPORT } from "./helpers.js"
+import { setup, world, repo, github, turn, git, commitFile, tmp, pathWithOnlyGit, REPORT } from "./helpers.js"
 import { URL1, thread, asked, remoteCommit } from "./pr-helpers.js"
 
 test("a finished turn with work outside a pull request says so", async () => {
@@ -91,11 +90,7 @@ test("thread_create refuses a project that cannot take pull requests, leaving no
     [(w) => git(w.canonical, "remote", "set-url", "origin", "https://user:s3cret@example.com/o/r.git"), [/https:\/\/example\.com\/o\/r\.git/]],
     [(w, gh) => gh.set({ error: { code: 4, message: "please run:  gh auth login" } }), [/not logged in/, /gh auth login/]],
     [(w, gh) => gh.set({ repo: { defaultBranchRef: { name: "" } } }), [/no default branch/, /git push -u origin HEAD/]],
-    [() => {
-      const bin = tmp()
-      symlinkSync(execFileSync("/usr/bin/which", ["git"], { encoding: "utf8" }).trim(), path.join(bin, "git"))
-      process.env.PATH = bin
-    }, [/gh is not installed/, /https:\/\/cli\.github\.com/, /gh auth login/]],
+    [() => { process.env.PATH = pathWithOnlyGit() }, [/gh is not installed/, /https:\/\/cli\.github\.com/, /gh auth login/]],
   ]) {
     const s = await fresh(prepare)
     const out = await s.create()
@@ -188,6 +183,17 @@ test("an SSH host alias in the origin URL is resolved", async () => {
     const { create } = await fresh((w) => git(w.canonical, "remote", "set-url", "origin", url))
     const out = await create()
     assert.doesNotMatch(out, /Refused|Warning/, url)
+  }
+})
+
+test("a Windows drive path is not treated as an SSH host", async () => {
+  for (const origin of ["C:\\Users\\x\\repo", "C:/Users/x/repo"]) {
+    const { create } = await fresh((w, gh) => {
+      git(w.canonical, "remote", "set-url", "origin", origin)
+      gh.set({ bare: origin })
+    })
+    const out = await create()
+    assert.doesNotMatch(out, /Refused|Warning/, origin)
   }
 })
 

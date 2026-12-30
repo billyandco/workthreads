@@ -36,6 +36,7 @@ function userText(message, record) {
 
 // gh knows nothing of ~/.ssh/config aliases when it is given a URL.
 async function resolveAlias(url) {
+  if (/^[A-Za-z]:[\\/]/.test(url) || url.startsWith("\\\\")) return url
   const [, host, file] = url.match(/^ssh:\/\/(?:[^@/]+@)?([^:/]+)(?::\d+)?\/(.+)$/) ?? url.match(/^(?:[^@/:]+@)?([^:/]+):(?!\/)(.+)$/) ?? []
   if (!host || host.startsWith("-")) return url
   const config = await run("ssh", ["-G", host], { timeout: 10_000 }).catch(() => "")

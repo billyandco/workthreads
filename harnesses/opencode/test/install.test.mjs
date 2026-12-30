@@ -6,15 +6,16 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 
 const script = path.join(import.meta.dirname, "../install.mjs")
-function sandbox(files = {}) {
-  const home = mkdtempSync(path.join(tmpdir(), "install-"))
+const forward = (p) => p.replaceAll("\\", "/")
+function sandbox(files = {}, { backslashes = false } = {}) {
+  const home = backslashes && process.platform !== "win32" ? path.join(mkdtempSync(path.join(tmpdir(), "install-")), "C:\\Users\\x") : mkdtempSync(path.join(tmpdir(), "install-"))
   const config = path.join(home, ".config/opencode")
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(config, name)), { recursive: true })
     writeFileSync(path.join(config, name), text)
   }
   const { XDG_CONFIG_HOME, XDG_DATA_HOME, ...env } = process.env
-  const run = (...args) => spawnSync(process.execPath, [script, ...args], { env: { ...env, HOME: home }, encoding: "utf8" })
+  const run = (...args) => spawnSync(process.execPath, [script, ...args], { env: { ...env, HOME: home, USERPROFILE: home }, encoding: "utf8" })
   const read = (name) => readFileSync(path.join(config, name), "utf8")
   const backups = () => readdirSync(config).filter((f) => f.startsWith("backup-"))
   return { home, config, run, read, backups }
@@ -27,16 +28,27 @@ test("fresh install fills every placeholder", () => {
     assert.doesNotMatch(s.read(`agents/${f}`), /\{\{/, f)
     assert.match(s.read(`agents/${f}`), /^model: acme\/m1(#\w+)?$/m, f)
   }
-  assert.ok(s.read("agents/scout.md").includes(`"${s.config}/skills/*"`))
+  assert.ok(s.read("agents/scout.md").includes(`"${forward(s.config)}/skills/*"`))
   assert.ok(existsSync(path.join(s.config, "plugins/threads/index.js")))
   const settings = JSON.parse(s.read("opencode.json"))
   assert.equal(settings.default_agent, "orchestrator")
-  assert.deepEqual(settings.instructions, [`${s.config}/lessons.md`])
+  assert.deepEqual(settings.instructions, [`${forward(s.config)}/lessons.md`])
   for (const action of ["escalate", "pr_publish", "pr_sync", "pr_ready", "pr_merge"]) {
     assert.ok(settings.permissions.some((p) => p.action === action && p.resource === "*" && p.effect === "deny"), action)
   }
   assert.ok(existsSync(path.join(s.config, "plugins/threads/lib/pr.js")))
   assert.equal(s.backups().length, 0)
+})
+
+test("Windows paths are written with forward slashes in JSON and agent frontmatter", () => {
+  const s = sandbox({}, { backslashes: true })
+  const r = s.run("--model", "acme/m1")
+  assert.equal(r.status, 0, r.stderr)
+  const settings = JSON.parse(s.read("opencode.json"))
+  assert.deepEqual(settings.instructions, [`${forward(s.config)}/lessons.md`])
+  assert.ok(s.read("agents/scout.md").includes(`resource: "${forward(s.config)}/skills/*"`))
+  assert.ok(s.read("agents/checker.md").includes(`resource: "${forward(s.config)}/skills/*"`))
+  assert.ok(!s.read("agents/scout.md").includes("\\"))
 })
 
 test("existing settings and unrelated files are kept, replaced ones are backed up", () => {

@@ -154,12 +154,13 @@ test("removeWorktree refuses to delete ignored files", async () => {
 test("main-readonly has exactly these rules", async () => {
   const { w, call } = await setup({}, { thread: false })
   await send(call, "main-readonly", "q")
+  const root = process.env.XDG_DATA_HOME || path.join(homedir(), ".local/share")
   assert.deepEqual(w.creates[0].permissions.map((p) => `${p.effect} ${p.action} ${p.resource}`), [
     "deny * *",
     "allow read *",
     "allow grep *",
     "allow glob *",
-    `allow external_directory ${process.env.XDG_DATA_HOME || path.join(homedir(), ".local/share")}/opencode/worktree/*`,
+    `allow external_directory ${path.join(root, "opencode/worktree")}/*`,
     "deny read *.env",
     "deny read *.env.*",
     "allow read *.env.example",
