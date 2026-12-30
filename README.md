@@ -12,6 +12,8 @@ Other tools are planned, not built. See [Adding another tool](#adding-another-to
 
 > The OpenCode plugin relies on behaviour that other versions may change. Run the tests and try it on a throwaway repo after upgrading OpenCode.
 
+Windows is tested by the automated tests only, not yet with a real OpenCode on Windows.
+
 ## How it works
 
 ```mermaid

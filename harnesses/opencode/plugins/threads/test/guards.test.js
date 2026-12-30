@@ -2,8 +2,9 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { writeFileSync, existsSync, mkdirSync, rmSync, symlinkSync, unlinkSync } from "node:fs"
+import { execFileSync } from "node:child_process"
 import path from "node:path"
-import { setup, turn, until, sleep, git, commitFile, repo, send, REPORT } from "./helpers.js"
+import { setup, turn, until, sleep, git, commitFile, repo, send, tmp, REPORT } from "./helpers.js"
 
 async function withThread(prepare, options) {
   const s = await setup({ options })
@@ -55,7 +56,8 @@ test("an empty uninitialised submodule directory does not block", async () => {
 })
 
 // 2: hidden tracked edits
-const ODD = "-odd \"näme\"\ncfg.txt"
+// Windows filenames cannot contain quotes or newlines.
+const ODD = process.platform === "win32" ? "-odd näme cfg.txt" : "-odd \"näme\"\ncfg.txt"
 const tracked = (canonical) => {
   commitFile(canonical, "cfg.txt", "default\n")
   commitFile(canonical, ODD, "default\n")
@@ -323,7 +325,10 @@ for (const [name, start] of [
   }],
   ["rebase", (wt) => {
     commitFile(wt, "n.txt", "n")
-    git(wt, "-c", "sequence.editor=sed -i.bak 1s/pick/edit/", "rebase", "-q", "-i", "main")
+    const editor = path.join(tmp(), "sequence-editor.cjs")
+    writeFileSync(editor, 'const fs = require("node:fs")\nconst file = process.argv[2]\nfs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^pick /m, "edit "))\n')
+    const command = `"${process.execPath.replaceAll("\\", "/")}" "${editor.replaceAll("\\", "/")}"`
+    execFileSync("git", ["rebase", "-q", "-i", "main"], { cwd: wt, env: { ...process.env, GIT_SEQUENCE_EDITOR: command }, stdio: "ignore" })
   }],
   ["cherry-pick", conflicted("cherry-pick")],
   ["revert", conflicted("revert")],

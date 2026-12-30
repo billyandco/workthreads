@@ -39,7 +39,8 @@ const source = import.meta.dirname
 const home = homedir()
 const config = path.join(process.env.XDG_CONFIG_HOME || path.join(home, ".config"), "opencode")
 const data = path.join(process.env.XDG_DATA_HOME || path.join(home, ".local/share"), "opencode")
-const values = { HOME: home, CONFIG_DIR: config, DATA_DIR: data, MODEL: options.model }
+const forward = (p) => p.replaceAll("\\", "/")
+const values = { HOME: forward(home), CONFIG_DIR: forward(config), DATA_DIR: forward(data), MODEL: options.model }
 const fill = (text) => text.replace(/\{\{(\w+)\}\}/g, (all, name) => values[name] ?? all)
 const read = (...parts) => readFileSync(path.join(...parts), "utf8")
 

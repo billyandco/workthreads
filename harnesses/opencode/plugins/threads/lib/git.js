@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import path from "node:path"
 
 // Argument arrays only; never a shell.
 export const git = (cwd, ...args) => gitRaw(cwd, ...args).then((out) => out.trim())
@@ -44,3 +45,15 @@ export function run(file, args, { cwd, input, timeout = 60_000 } = {}) {
     child.stdin.end(input)
   })
 }
+
+const WINDOWS_ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\\\\)/
+const trimEnd = (p) => (p.length > 1 ? p.replace(/[\\/]+$/, "") : p)
+
+export function pathKey(p) {
+  const windows = process.platform === "win32" || WINDOWS_ABSOLUTE.test(p)
+  if (!windows) return p
+  const normal = WINDOWS_ABSOLUTE.test(p) ? path.win32.normalize(p) : path.resolve(p)
+  return trimEnd(normal.replace(/^\\\\\?\\/, "")).toLowerCase()
+}
+
+export const samePath = (a, b) => pathKey(a) === pathKey(b)

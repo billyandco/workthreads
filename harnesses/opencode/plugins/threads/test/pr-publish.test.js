@@ -1,9 +1,8 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
-import { execFileSync } from "node:child_process"
-import { setup, repo, turn, git, commitFile, tmp } from "./helpers.js"
+import { mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { setup, repo, turn, git, commitFile, tmp, pathWithOnlyGit } from "./helpers.js"
 import { TOOLS, PR, URL1, thread, asked, tip, remoteCommit } from "./pr-helpers.js"
 
 test("pr_publish pushes HEAD and opens a draft pull request", async () => {
@@ -122,7 +121,8 @@ test("the default branch itself is never pushed", async () => {
 
 test("a secret-looking file in any commit stops the push, even if deleted later", async () => {
   const s = await thread()
-  const names = [".env", "sub/.env.local", "a/b/cert.pem", "x.key", "c.p12", "c.pfx", "s.jks", "r.keystore", "android/key.properties", "id_rsa", ".ssh/id_ed25519", "odd \"dir\"\n/.env", "prod.env", ".envrc", ".npmrc", ".netrc", ".pypirc", "credentials.json", "my-service-account.json", "serviceAccountKey.json"]
+  const oddSecret = process.platform === "win32" ? "odd dir/.env" : 'odd "dir"\n/.env'
+  const names = [".env", "sub/.env.local", "a/b/cert.pem", "x.key", "c.p12", "c.pfx", "s.jks", "r.keystore", "android/key.properties", "id_rsa", ".ssh/id_ed25519", oddSecret, "prod.env", ".envrc", ".npmrc", ".netrc", ".pypirc", "credentials.json", "my-service-account.json", "serviceAccountKey.json"]
   for (const name of names) {
     mkdirSync(path.dirname(path.join(s.wt, name)), { recursive: true })
     writeFileSync(path.join(s.wt, name), "secret")
@@ -213,11 +213,7 @@ test("without a usable GitHub origin, publishing says why and keeps the work", a
     [(s) => git(s.w.canonical, "remote", "remove", "origin"), /no `origin` remote/],
     [(s) => git(s.w.canonical, "remote", "set-url", "origin", "https://user:s3cret@example.com/o/r.git"), /not on GitHub.*https:\/\/example\.com\/o\/r\.git/s],
     [(s) => s.gh.set({ error: { code: 4, message: "To get started with GitHub CLI, please run:  gh auth login" } }), /not logged in/],
-    [(s) => {
-      const bin = tmp()
-      symlinkSync(execFileSync("/usr/bin/which", ["git"], { encoding: "utf8" }).trim(), path.join(bin, "git"))
-      process.env.PATH = bin
-    }, /gh is not installed/],
+    [() => { process.env.PATH = pathWithOnlyGit() }, /gh is not installed/],
   ]
   for (const [breaks, reason] of cases) {
     const s = await thread()

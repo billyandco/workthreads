@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { existsSync, realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import path from "node:path"
-import { git, gitRaw, succeeds, resolveCommit, isAncestor } from "./lib/git.js"
+import { git, gitRaw, succeeds, resolveCommit, isAncestor, pathKey, samePath } from "./lib/git.js"
 import { parseReport } from "./lib/report.js"
 import { redactHook } from "./lib/redact.js"
 import { regenerable, listing, printable, fingerprint } from "./lib/ignored.js"
@@ -170,7 +170,7 @@ async function homeID(storage, projectID, canonical) {
     }
   }
   const listed = (await git(canonical, "worktree", "list", "--porcelain", "-z").catch(() => "")).split("\0")
-  const worktrees = new Set(listed.filter((l) => l.startsWith("worktree ")).map((l) => real(l.slice(9))))
+  const worktrees = new Set(listed.filter((l) => l.startsWith("worktree ")).map((l) => pathKey(real(l.slice(9)))))
   // Whether open threads under an ID live in this checkout; undefined when there are none.
   // The same ID can also belong to a clone, or to a project that used to be at this path.
   const ours = async (candidate) => {
@@ -180,7 +180,7 @@ async function homeID(storage, projectID, canonical) {
       const page = await storage.scan({ prefix: `thread/${candidate}/`, after, limit: 100 })
       for (const { value } of page.entries) {
         if (!value.worktree || value.status === "closed") continue
-        if (worktrees.has(real(value.worktree))) return true
+        if (worktrees.has(pathKey(real(value.worktree)))) return true
         found = false
       }
       after = page.next
@@ -352,7 +352,7 @@ export default {
         const session = await ctx.session.get({ sessionID: existing.sessionID }).catch((error) => {
           if (error._tag !== "SessionNotFoundError") throw error
         })
-        if (!session || (session.location.directory === canonical && !(await outdated(existing, session)))) return existing
+        if (!session || (samePath(session.location.directory, canonical) && !(await outdated(existing, session)))) return existing
       }
       const session = await openSession(MAIN, "answerer", canonical, true)
       const record = fresh(MAIN, "Read-only questions about the main checkout", session)
@@ -626,7 +626,7 @@ export default {
         if (missingWorktree(record)) return head(record, "Refused: the worktree directory is missing. Close this thread.")
         const nodes = await tree(ctx, record.sessionID)
         const { directory } = nodes[0].location
-        if (record.worktree && directory !== record.worktree) {
+        if (record.worktree && !samePath(directory, record.worktree)) {
           return head(record, `Refused: the session is now located in ${directory}, not in the thread's worktree.`)
         }
         if (nodes.some(isBusy)) return head(record, "Not sent: the thread is busy. thread_status shows its progress.")

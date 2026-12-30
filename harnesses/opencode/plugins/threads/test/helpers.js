@@ -1,7 +1,7 @@
 // Fake plugin ctx modelled on behaviour probed against OpenCode 2.6.7; git is real.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import plugin from "../index.js"
@@ -16,6 +16,8 @@ export function repo({ commit = true } = {}) {
   git(dir, "config", "user.name", "t")
   // Threads need a GitHub origin unless this is off; github() turns it back on.
   git(dir, "config", "threads.pullRequest", "off")
+  git(dir, "config", "core.autocrlf", "false")
+  git(dir, "config", "core.symlinks", "true")
   if (commit) commitFile(dir, "a.txt", "a")
   return dir
 }
@@ -171,12 +173,11 @@ export async function turn(w, call, key, prompt, signal) {
 }
 
 // Stands in for gh 2.108: JSON state on disk, real shapes and exit codes, head shas read from the bare origin.
-function fakeGh() {
+function fakeGh(argv = process.argv.slice(2)) {
   const fs = require("node:fs")
   const { execFileSync } = require("node:child_process")
   const file = process.env.FAKE_GH
   const state = JSON.parse(fs.readFileSync(file, "utf8"))
-  const argv = process.argv.slice(2)
   const flags = {}, words = []
   const boolean = new Set(["draft", "undo", "merge", "squash", "rebase", "admin", "auto", "delete-branch"])
   for (let i = 0; i < argv.length; i++) {
@@ -191,8 +192,8 @@ function fakeGh() {
   const stdin = flags["body-file"] === "-" ? fs.readFileSync(0, "utf8") : undefined
   fs.appendFileSync(`${file}.log`, `${JSON.stringify({ argv, stdin, env: [process.env.GH_PROMPT_DISABLED, process.env.GIT_TERMINAL_PROMPT] })}\n`)
   const save = () => fs.writeFileSync(file, JSON.stringify(state))
-  const fail = (message, code = 1) => { process.stderr.write(`${message}\n`); process.exit(code) }
-  const out = (value) => process.stdout.write(typeof value === "string" ? `${value}\n` : JSON.stringify(value))
+  const fail = (message, code = 1) => { fs.writeSync(2, `${message}\n`); process.exit(code) }
+  const out = (value) => { fs.writeSync(1, typeof value === "string" ? `${value}\n` : JSON.stringify(value)) }
   const only = (object) => {
     const fields = flags.json.split(",")
     for (const f of fields) if (!(f in object)) fail(`Unknown JSON field: "${f}"`)
@@ -257,10 +258,41 @@ function fakeGh() {
 
 // Gives the world a bare origin and puts the fake gh first on PATH.
 const PATH = process.env.PATH
+// Only SSH is needed from Git for Windows; locate its usr/bin or the system OpenSSH.
+function gitSshDir() {
+  if (process.platform !== "win32") return undefined
+  try {
+    const execPath = execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim()
+    const candidates = [
+      path.resolve(execPath, "../../../usr/bin"),
+      path.resolve(execPath, "../../usr/bin"),
+      path.join(process.env.ProgramFiles ?? "C:/Program Files", "Git/usr/bin"),
+      "C:/Windows/System32/OpenSSH",
+    ]
+    return candidates.find((c) => existsSync(path.join(c, "ssh.exe")))
+  } catch {
+    return undefined
+  }
+}
 // Written once: macOS scans every new executable on its first run, which is slow.
-let bin
+let bin, extraPath
 const install = () => {
   bin = tmp()
+  if (process.platform === "win32") {
+    const preload = path.join(bin, "fake-gh.cjs")
+    writeFileSync(preload, `const path = require("node:path")\n;(${fakeGh})([path.basename(process.argv[1] ?? ""), ...process.argv.slice(2)])\nprocess.exit(0)\n`)
+    const exe = path.join(bin, "gh.exe")
+    try {
+      linkSync(process.execPath, exe)
+    } catch {
+      copyFileSync(process.execPath, exe)
+    }
+    const requirePath = preload.replaceAll("\\", "/")
+    const flag = `--require=${requirePath.includes(" ") ? `"${requirePath}"` : requirePath}`
+    process.env.NODE_OPTIONS = process.env.NODE_OPTIONS ? `${process.env.NODE_OPTIONS} ${flag}` : flag
+    extraPath = gitSshDir()
+    return bin
+  }
   writeFileSync(path.join(bin, "gh"), `#!${process.execPath}\n;(${fakeGh})()\n`)
   chmodSync(path.join(bin, "gh"), 0o755)
   // Only answers `ssh -G <host>`; github-work is an alias, as in ~/.ssh/config.
@@ -268,16 +300,36 @@ const install = () => {
   chmodSync(path.join(bin, "ssh"), 0o755)
   return bin
 }
+// A PATH holding git and nothing else, so gh is reported as not installed.
+export function pathWithOnlyGit() {
+  const binDir = tmp()
+  let found
+  if (process.platform === "win32") found = execFileSync("where", ["git"], { encoding: "utf8" }).split(/\r?\n/)[0].trim()
+  else found = execFileSync("/usr/bin/which", ["git"], { encoding: "utf8" }).trim()
+  if (process.platform === "win32") return path.dirname(found)
+  symlinkSync(found, path.join(binDir, "git"))
+  return binDir
+}
 export function github(w) {
   const dir = tmp()
   const bare = path.join(dir, "origin.git")
   const file = path.join(dir, "gh.json")
+  const gitconfig = path.join(dir, "gitconfig")
+  writeFileSync(gitconfig, "")
   git(dir, "init", "-q", "--bare", "-b", "main", bare)
   git(w.canonical, "remote", "add", "origin", bare)
   git(w.canonical, "push", "-q", "origin", "main")
   git(w.canonical, "config", "--unset", "threads.pullRequest")
   writeFileSync(file, JSON.stringify({ bare, prs: [] }))
-  Object.assign(process.env, { PATH: `${bin ?? install()}${path.delimiter}${PATH}`, FAKE_GH: file, GIT_CONFIG_GLOBAL: "/dev/null" })
+  const prefix = [bin ?? install(), extraPath].filter(Boolean).join(path.delimiter)
+  const env = { PATH: `${prefix}${path.delimiter}${PATH}`, FAKE_GH: file, GIT_CONFIG_GLOBAL: gitconfig }
+  if (process.platform === "win32") {
+    const sshHome = path.join(dir, "home")
+    mkdirSync(path.join(sshHome, ".ssh"), { recursive: true })
+    writeFileSync(path.join(sshHome, ".ssh", "config"), "Host github-work\n  HostName github.com\n")
+    Object.assign(env, { HOME: sshHome, USERPROFILE: sshHome })
+  }
+  Object.assign(process.env, env)
   const read = () => JSON.parse(readFileSync(file, "utf8"))
   const calls = () => (existsSync(`${file}.log`) ? readFileSync(`${file}.log`, "utf8").trim().split("\n").map(JSON.parse) : [])
   return {

@@ -68,7 +68,7 @@ Push your branch with `git push -u origin HEAD`, then open the pull request on G
 - how you tested it, with the pass and fail counts
 - the version line, such as `Version: 0.1.1 -> 0.1.2 (patch): fixes a typo`
 
-GitHub then runs the tests on macOS and Linux and checks the version. All of it must pass before merging. On your first pull request, a maintainer may have to start these checks.
+GitHub then runs the tests on macOS, Linux and Windows and checks the version. All of it must pass before merging. On your first pull request, a maintainer may have to start these checks.
 
 **The version check fails after someone else's change was merged?** That is normal: they took your number. Bring in the latest version and bump again:
 
