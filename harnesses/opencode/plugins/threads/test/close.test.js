@@ -9,7 +9,7 @@ async function withThread() {
   await s.call("thread_create", { key: "a", goal: "g" })
   return { ...s, wt: s.w.record("a").worktree }
 }
-const branch = (w) => git(w.canonical, "rev-parse", "refs/heads/thread/a")
+const branch = (w) => git(w.canonical, "rev-parse", `refs/heads/${w.record("a").branch}`)
 
 test("default close removes the worktree, keeps the branch; closing again is harmless", async () => {
   const { w, call, wt } = await withThread()
@@ -24,9 +24,9 @@ test("default close removes the worktree, keeps the branch; closing again is har
 test("a merged branch is reported as merged and kept", async () => {
   const { w, call, wt } = await withThread()
   commitFile(wt, "n.txt", "n")
-  git(w.canonical, "merge", "-q", "--ff-only", "thread/a")
+  git(w.canonical, "merge", "-q", "--ff-only", w.record("a").branch)
   const out = await call("thread_close", { key: "a" })
-  assert.match(out, /thread\/a is merged/i)
+  assert.ok(out.includes(`${w.record("a").branch} is merged`), out)
   assert.match(out, /kept/i)
   assert.ok(!existsSync(wt))
   assert.ok(branch(w))

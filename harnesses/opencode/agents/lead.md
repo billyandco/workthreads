@@ -93,4 +93,4 @@ The user, talking to you here, asks to send this back, or to have it done in ano
 2. Call `escalate` with the goal, the user's exact words, what changed, what is open, and how to test it. Put your view of where it belongs in `suggestion`.
 3. It returns `queued` → tell the user, then end your turn. It is delivered when your turn ends. Do not start the new work yourself.
 Never call it on your own initiative. If you think work belongs elsewhere, say so and let the user decide.
-The main chat decides where the work goes. You cannot read other threads or their worktrees; their committed work is visible through git (`git log thread/<key>`, `git show thread/<key>:<path>`).
+The main chat decides where the work goes. You cannot read other threads or their worktrees; their committed work is visible through git (`git log <branch>`, `git show <branch>:<path>`), using the branch named in the thread's report or `thread_list`.

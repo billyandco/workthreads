@@ -217,10 +217,11 @@ for (const tool of ["thread_status", "thread_close"]) {
 
 // 5: the worktree reflog
 const orphan = (wt, name) => {
+  const branch = git(wt, "branch", "--show-current")
   git(wt, "switch", "-q", "--detach")
   commitFile(wt, name, name)
   const hash = git(wt, "rev-parse", "--short", "HEAD")
-  git(wt, "switch", "-q", "thread/a")
+  git(wt, "switch", "-q", branch)
   return hash
 }
 
@@ -305,13 +306,14 @@ test("the secret match ignores case", async () => {
 const attempt = (wt, ...args) => assert.throws(() => git(wt, ...args))
 // A conflicted pick or revert resolved back to HEAD leaves a clean tree mid-operation.
 const conflicted = (command) => (wt) => {
+  const branch = git(wt, "branch", "--show-current")
   commitFile(wt, "c.txt", "one")
   const first = git(wt, "rev-parse", "HEAD")
   commitFile(wt, "c.txt", "two")
   if (command === "cherry-pick") {
     git(wt, "switch", "-qc", "side", "main")
     commitFile(wt, "c.txt", "other")
-    git(wt, "switch", "-q", "thread/a")
+    git(wt, "switch", "-q", branch)
     attempt(wt, "cherry-pick", "side")
   } else attempt(wt, "revert", "--no-edit", first)
   git(wt, "checkout", "-q", "HEAD", "--", "c.txt")

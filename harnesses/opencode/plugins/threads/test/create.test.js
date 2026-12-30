@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { writeFileSync, existsSync } from "node:fs"
 import path from "node:path"
-import { setup, git, repo, tmp, commitFile, send } from "./helpers.js"
+import { setup, git, repo, tmp, commitFile, send, stubSuffix } from "./helpers.js"
 
 const branchExists = (dir, b) => { try { git(dir, "show-ref", "--verify", "--quiet", `refs/heads/${b}`); return true } catch { return false } }
 
@@ -20,11 +20,13 @@ test("create makes worktree, branch, session, permissions and record", async () 
   const { w, call } = await setup()
   const out = await call("thread_create", { key: "feat-a", goal: "add A" })
   const r = w.record("feat-a")
-  assert.equal(git(r.worktree, "branch", "--show-current"), "thread/feat-a")
-  assert.equal(r.branch, "thread/feat-a")
+  assert.match(r.branch, /^thread\/feat-a-[a-z0-9]{4}$/)
+  const suffix = r.branch.slice(-4)
+  assert.equal(git(r.worktree, "branch", "--show-current"), r.branch)
+  assert.equal(path.basename(r.worktree), `feat-a-${suffix}`)
   assert.equal(r.baseCommit, git(w.canonical, "rev-parse", "HEAD"))
   assert.equal(r.status, "idle")
-  assert.ok(out.includes(r.sessionID) && out.includes(r.worktree) && out.includes("thread/feat-a"))
+  assert.ok(out.includes(r.sessionID) && out.includes(r.worktree) && out.includes(r.branch))
   const c = w.creates[0]
   assert.equal(c.agent, "lead")
   assert.equal(c.title, "thread: feat-a")
@@ -58,16 +60,23 @@ test("invalid input is refused without side effects", async () => {
   }
   assert.equal(w.creates.length, 0)
   assert.deepEqual([...w.storage.keys()].filter((k) => k.startsWith("thread/")), [])
-  assert.match(await call("thread_create", { key: "x".repeat(48), goal: "g" }), /thread\/x/)
+  assert.match(await call("thread_create", { key: "x".repeat(48), goal: "g" }), /thread\/x{48}-[a-z0-9]{4}/)
 })
 
-test("duplicate key and existing branch are refused", async () => {
+test("duplicate key is refused and a legacy branch does not block reuse of the key", async () => {
   const { w, call } = await setup()
   await call("thread_create", { key: "dup", goal: "g" })
   assert.match(await call("thread_create", { key: "dup", goal: "g" }), /already/i)
-  git(w.canonical, "branch", "thread/taken")
-  assert.match(await call("thread_create", { key: "taken", goal: "g" }), /branch thread\/taken already exists/i)
-  assert.equal(w.creates.length, 1)
+  const head = git(w.canonical, "rev-parse", "HEAD")
+  git(w.canonical, "branch", "thread/taken", head)
+  const out = await call("thread_create", { key: "taken", goal: "g" })
+  assert.doesNotMatch(out, /refused|error/i)
+  const r = w.record("taken")
+  assert.match(r.branch, /^thread\/taken-[a-z0-9]{4}$/)
+  assert.notEqual(r.branch, "thread/taken")
+  assert.equal(git(r.worktree, "branch", "--show-current"), r.branch)
+  assert.equal(git(w.canonical, "rev-parse", "refs/heads/thread/taken"), head)
+  assert.equal(w.creates.length, 2)
 })
 
 test("concurrent creates of one key make one thread", async () => {
@@ -104,18 +113,23 @@ for (const [name, breakIt, re] of [
   ["storage fails", (w) => { w.fail.storageSet = "boom-store" }, /boom-store/],
   ["agent is missing", (w) => { w.agents = [] }, /agent.*lead/i],
 ]) {
-  test(`partial failure cleans up: ${name}`, async () => {
+  test(`criterion 7: partial failure cleans up: ${name}`, async (t) => {
     const { w, call } = await setup()
+    stubSuffix(t, ["aaaa"])
+    const folder = path.join(w.wtRoot, "a-aaaa")
+    const branch = "thread/a-aaaa"
     git(w.canonical, "branch", "keep-me")
     breakIt(w)
     assert.match(await call("thread_create", { key: "a", goal: "g" }), re)
-    assert.ok(!existsSync(path.join(w.wtRoot, "a")) && w.removedWorktrees.length === 1)
-    assert.ok(!branchExists(w.canonical, "thread/a"))
+    assert.ok(!existsSync(folder))
+    assert.deepEqual(w.removedWorktrees, [folder])
+    assert.ok(!branchExists(w.canonical, branch))
     assert.ok(branchExists(w.canonical, "keep-me"))
     assert.equal(w.sessions.size, 0)
     assert.deepEqual([...w.storage.keys()].filter((k) => k.startsWith("thread/")), [])
     w.fail = {}; w.agents = ["lead"]
     assert.doesNotMatch(await call("thread_create", { key: "a", goal: "g" }), /refused|error/i)
+    assert.equal(w.record("a").branch, branch)
   })
 }
 
@@ -124,7 +138,7 @@ test("worktree.create failure touches nothing else", async () => {
   w.fail.worktreeCreate = "boom-wt"
   assert.match(await call("thread_create", { key: "a", goal: "g" }), /boom-wt/)
   assert.equal(w.removedWorktrees.length, 0)
-  assert.ok(!branchExists(w.canonical, "thread/a"))
+  assert.equal(git(w.canonical, "for-each-ref", "--format=%(refname:short)", "refs/heads/thread"), "")
 })
 
 test("list shows only this project's threads, across pages", async () => {
@@ -134,7 +148,7 @@ test("list shows only this project's threads, across pages", async () => {
   await call("thread_create", { key: "b", goal: "goal-b" })
   w.storage.set("thread/other/z", { key: "z", goal: "foreign", status: "idle" })
   const out = await call("thread_list")
-  for (const k of ["a", "b"]) assert.ok(out.includes(`goal-${k}`) && out.includes(w.record(k).sessionID) && out.includes(`thread/${k}`))
+  for (const k of ["a", "b"]) assert.ok(out.includes(`goal-${k}`) && out.includes(w.record(k).sessionID) && out.includes(w.record(k).branch))
   assert.match(out, /idle/)
   assert.ok(!out.includes("foreign"))
 })

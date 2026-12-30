@@ -12,9 +12,9 @@ test("send includes original and contract, returns report, updates record, reuse
   const { w, call } = await withThread()
   const out = await turn(w, call, "a", "implement it")
   const p = w.prompts[0].text
-  for (const part of ["implement it", "the user's words", "Status:", "Open questions:", "implementer", "push", "merge", "thread/a"]) assert.ok(p.includes(part), part)
   const r = w.record("a")
-  assert.ok(out.includes("Result: ok") && out.includes(r.sessionID) && out.includes(r.worktree) && out.includes("thread/a"))
+  for (const part of ["implement it", "the user's words", "Status:", "Open questions:", "implementer", "push", "merge", r.branch]) assert.ok(p.includes(part), part)
+  assert.ok(out.includes("Result: ok") && out.includes(r.sessionID) && out.includes(r.worktree) && out.includes(r.branch))
   assert.equal(r.status, "done")
   assert.deepEqual(r.summary, { decisions: ["chose A"], filesChanged: ["a.txt"], openQuestions: [] })
   assert.equal(r.lastSeenMessageID, w.session("a").messages.at(-1).id)

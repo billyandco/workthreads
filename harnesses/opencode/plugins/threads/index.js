@@ -10,6 +10,7 @@ import { inProgress, hiddenEdits, strayGitlinks, orphans } from "./lib/worktree.
 import { pullRequests } from "./lib/pr.js"
 import { isBusy, register, tree, look } from "./lib/sessions.js"
 import { createHost, rest } from "./lib/watchers.js"
+import { MAX_TRIES, randomSuffix, branchFor, folderFor } from "./lib/naming.js"
 
 const MAIN = "main-readonly"
 const KEY = /^[a-z0-9][a-z0-9-]{0,47}$/
@@ -360,16 +361,33 @@ export default {
         }
         if (!(await succeeds(canonical, "rev-parse", "--git-dir"))) return `Error: ${canonical} is not a git repository.`
         if (!(await resolveCommit(canonical, "HEAD"))) return `Error: ${canonical} has no commits yet; commit something first.`
-        const branch = `thread/${key}`
+        const worktrees = async () =>
+          (await git(canonical, "worktree", "list", "--porcelain", "-z").catch(() => ""))
+            .split("\0")
+            .filter((l) => l.startsWith("worktree "))
+            .map((l) => path.basename(l.slice(9)))
+        let picked
+        for (let i = 0; i < MAX_TRIES && !picked; i++) {
+          const suffix = randomSuffix()
+          const candidate = branchFor(key, suffix)
+          const folder = folderFor(key, suffix)
+          const taken =
+            (await succeeds(canonical, "show-ref", "--verify", "--quiet", `refs/heads/${candidate}`)) ||
+            (await succeeds(canonical, "show-ref", "--verify", "--quiet", `refs/remotes/origin/${candidate}`)) ||
+            existsSync(path.join(worktreeRoot(), folder)) ||
+            (await worktrees()).includes(folder)
+          if (!taken) picked = { branch: candidate, name: folder }
+        }
+        if (!picked) return `Refused: could not find a free branch and worktree name for "${key}" after ${MAX_TRIES} tries.`
+        const { branch, name } = picked
         const ref = `refs/heads/${branch}`
-        if (await succeeds(canonical, "show-ref", "--verify", "--quiet", ref)) return `Refused: branch ${branch} already exists.`
-        const base = await resolveCommit(canonical, baseRef ?? "HEAD")
-        if (!base) return `Refused: baseRef "${baseRef}" is not a commit.`
+        const base = await resolveBase(baseRef)
+        if (!base) return `Refused: baseRef "${baseRef}" is not a thread, branch or commit.`
         const setup = await pr.setup()
         if (setup.refused) return setup.refused.join("\n")
         const dirty = await git(canonical, "status", "--porcelain")
 
-        const { directory } = await ctx.worktree.create({ projectID, name: key, branch: base })
+        const { directory } = await ctx.worktree.create({ projectID, name, branch: base })
         let switched = false
         let session
         try {
@@ -396,6 +414,22 @@ export default {
         }
       })
       return result ?? `Refused: another operation is in flight for "${key}".`
+    }
+
+    async function resolveBase(baseRef) {
+      if (baseRef === undefined) return resolveCommit(canonical, "HEAD")
+      if (typeof baseRef !== "string" || !baseRef) return undefined
+      const all = await records()
+      const byKey = all.find((r) => r.key === baseRef && r.branch)
+      if (byKey) return resolveCommit(canonical, `refs/heads/${byKey.branch}`)
+      const direct = await resolveCommit(canonical, baseRef)
+      if (direct) return direct
+      if (baseRef.startsWith("thread/")) {
+        const key = baseRef.slice("thread/".length)
+        const record = all.find((r) => r.key === key && r.branch)
+        if (record) return resolveCommit(canonical, `refs/heads/${record.branch}`)
+      }
+      return undefined
     }
 
     // Made before main-readonly could read the worktrees, and safe to leave behind now.
@@ -940,7 +974,7 @@ export default {
       editor.add(
         tool(
           "thread_create",
-          "Create a persistent thread: a git worktree on branch thread/<key> with its own `lead` session. Does not send work.",
+          "Create a persistent thread: a git worktree on branch thread/<key>-<4 random lowercase letters or digits> in folder <key>-<4> with its own `lead` session. Does not send work.",
           schema(
             {
               key,
@@ -948,7 +982,7 @@ export default {
               baseRef: {
                 type: "string",
                 description:
-                  "Commit or branch to start from. Default: the main checkout's HEAD. Use thread/<key> to build on another thread's unmerged work.",
+                  "Thread key, branch or commit to start from. Default: the main checkout's HEAD. A thread key wins over a git branch of the same name. thread/<key> uses the exact branch if it exists, else the thread's stored branch, to build on another thread's unmerged work.",
               },
             },
             ["key", "goal"],

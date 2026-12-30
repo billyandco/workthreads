@@ -200,9 +200,9 @@ test("a Windows drive path is not treated as an SSH host", async () => {
 test("closing counts local work even when the merged version was never fetched", async () => {
   const s = await thread()
   await s.publish()
-  remoteCommit(s.gh, "thread/a", "theirs.txt")
-  git(s.gh.bare, "update-ref", "refs/pull/1/head", "refs/heads/thread/a")
-  s.gh.pr(1, { state: "MERGED", headRefOid: s.gh.head("thread/a") })
+  remoteCommit(s.gh, s.branch, "theirs.txt")
+  git(s.gh.bare, "update-ref", "refs/pull/1/head", `refs/heads/${s.branch}`)
+  s.gh.pr(1, { state: "MERGED", headRefOid: s.gh.head(s.branch) })
   commitFile(s.wt, "m.txt", "m")
   assert.match(await s.call("thread_close", { key: "a" }), /1 commit .*not in/)
   const lost = await thread()

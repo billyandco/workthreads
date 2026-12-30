@@ -23,7 +23,7 @@ test("send returns at once and the main chat is woken exactly once", async () =>
   const { w } = s
   const out = await started(s)
   const r = w.record("a")
-  assert.ok(out.includes(r.sessionID) && out.includes("thread/a"))
+  assert.ok(out.includes(r.sessionID) && out.includes(r.branch))
   assert.match(out, /do not (poll|.*resend)/i)
   assert.equal(r.caller, "ses_orch")
   await sleep(30)

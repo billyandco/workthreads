@@ -9,7 +9,7 @@ test("pr_publish pushes HEAD and opens a draft pull request", async () => {
   const s = await thread()
   const latest = s.lead.messages.at(-1).time.created
   const out = await s.publish({ title: "-x title", body: "line one\n\nline two" })
-  assert.equal(s.gh.head("thread/a"), tip(s.wt))
+  assert.equal(s.gh.head(s.branch), tip(s.wt))
   const [created] = s.gh.ran("create")
   assert.ok(created.argv.includes("--draft") && created.argv.includes("--title=-x title") && created.argv.includes("--base=main"))
   assert.equal(created.stdin, "line one\n\nline two")
@@ -33,7 +33,7 @@ test("creating needs a title and a body; nothing is pushed without them", async 
   for (const input of [{}, { title: "T" }, { body: "B" }, { title: " ", body: "B" }, { title: 5, body: "B" }]) {
     assert.match(await s.publish(input), /^Refused:.*title and body/m)
   }
-  assert.equal(s.gh.head("thread/a"), undefined)
+  assert.equal(s.gh.head(s.branch), undefined)
   assert.equal(s.gh.ran("create").length, 0)
 })
 
@@ -48,7 +48,7 @@ test("publishing again reuses the open pull request and edits only what is given
   await s.publish({})
   assert.notEqual(s.pr().at, first)
   assert.equal(s.pr().head, tip(s.wt))
-  assert.equal(s.gh.head("thread/a"), tip(s.wt))
+  assert.equal(s.gh.head(s.branch), tip(s.wt))
   assert.equal(s.gh.ran("edit").length, 0)
   await s.publish({ title: "New" })
   assert.equal(s.gh.read().prs[0].title, "New")
@@ -58,7 +58,7 @@ test("publishing again reuses the open pull request and edits only what is given
 
 test("an open pull request made by hand is reused; one from a fork is not", async () => {
   const s = await thread()
-  const made = { number: 1, url: URL1, state: "OPEN", isDraft: false, headRefName: "thread/a", baseRefName: "main", title: "hand", body: "", isCrossRepository: false }
+  const made = { number: 1, url: URL1, state: "OPEN", isDraft: false, headRefName: s.branch, baseRefName: "main", title: "hand", body: "", isCrossRepository: false }
   s.gh.set({ prs: [made] })
   await s.publish({})
   assert.equal(s.gh.ran("create").length, 0)
@@ -83,10 +83,10 @@ test("a closed pull request needs the user; reopen makes a new one", async () =>
   const s = await thread()
   await s.publish()
   s.gh.pr(1, { state: "CLOSED", headRefOid: tip(s.wt) })
-  const pushed = s.gh.head("thread/a")
+  const pushed = s.gh.head(s.branch)
   commitFile(s.wt, "m.txt", "m")
   assert.match(await s.publish(), /^Refused:.*closed.*ask the user.*reopen/ims)
-  assert.equal(s.gh.head("thread/a"), pushed)
+  assert.equal(s.gh.head(s.branch), pushed)
   await s.run("pr_publish", { ...PR, reopen: true })
   assert.equal(s.pr().number, 2)
 })
@@ -103,20 +103,20 @@ test("a dirty tree or an operation in progress is refused", async () => {
   writeFileSync(path.resolve(s.wt, git(s.wt, "rev-parse", "--git-path", "MERGE_HEAD")), `${tip(s.wt)}\n`)
   assert.match(await s.publish(), /^Refused:.*merge is in progress/m)
   assert.match(await s.run("pr_sync"), /^Refused:.*merge is in progress/m)
-  assert.equal(s.gh.head("thread/a"), undefined)
+  assert.equal(s.gh.head(s.branch), undefined)
 })
 
 test("no commits beyond the default branch is nothing to publish", async () => {
   const s = await thread({ work: false })
   assert.match(await s.publish(), /^Refused:.*nothing to publish/m)
-  assert.equal(s.gh.head("thread/a"), undefined)
+  assert.equal(s.gh.head(s.branch), undefined)
 })
 
 test("the default branch itself is never pushed", async () => {
   const s = await thread()
-  s.gh.set({ repo: { defaultBranchRef: { name: "thread/a" } } })
+  s.gh.set({ repo: { defaultBranchRef: { name: s.branch } } })
   assert.match(await s.publish(), /^Refused:.*default branch/m)
-  assert.equal(s.gh.head("thread/a"), undefined)
+  assert.equal(s.gh.head(s.branch), undefined)
 })
 
 test("a secret-looking file in any commit stops the push, even if deleted later", async () => {
@@ -135,7 +135,7 @@ test("a secret-looking file in any commit stops the push, even if deleted later"
   const out = await s.publish()
   assert.match(out, /^Refused:.*nothing was pushed/ims)
   for (const name of names) assert.ok(out.includes(name.includes("\n") ? JSON.stringify(name) : name), name)
-  assert.equal(s.gh.head("thread/a"), undefined)
+  assert.equal(s.gh.head(s.branch), undefined)
 })
 
 test("a modified secret file is refused too; examples and public keys are not", async () => {
@@ -163,17 +163,17 @@ test("a secret added by a merge commit itself is found", async () => {
   git(s.wt, "rm", "-q", "evil.key")
   git(s.wt, "commit", "-qm", "drop")
   assert.match(await s.publish(), /^Refused:.*evil\.key/ms)
-  assert.equal(s.gh.head("thread/a"), undefined)
+  assert.equal(s.gh.head(s.branch), undefined)
 })
 
 test("GitHub having commits the thread lacks is refused, never forced", async () => {
   const s = await thread()
   await s.publish()
-  remoteCommit(s.gh, "thread/a", "theirs.txt")
-  const theirs = s.gh.head("thread/a")
+  remoteCommit(s.gh, s.branch, "theirs.txt")
+  const theirs = s.gh.head(s.branch)
   commitFile(s.wt, "mine.txt", "mine")
   assert.match(await s.publish(), /^Refused:.*GitHub has commits.*pr_sync/m)
-  assert.equal(s.gh.head("thread/a"), theirs)
+  assert.equal(s.gh.head(s.branch), theirs)
 })
 
 test("tags are not pushed", async () => {
@@ -225,7 +225,7 @@ test("without a usable GitHub origin, publishing says why and keeps the work", a
       assert.match(out, /committed on (the |this )?branch.*no pull request was made/is)
       assert.doesNotMatch(out, /^Error:|s3cret/m)
     }
-    assert.equal(s.gh.head("thread/a"), undefined)
+    assert.equal(s.gh.head(s.branch), undefined)
     process.env.PATH = PATH
   }
 })
@@ -244,7 +244,7 @@ test("only the thread's own lead session, open and on its branch, may use the to
   for (const name of TOOLS) assert.match(await s.run(name, PR), /^Refused:.*branch/m, name)
   git(s.wt, "switch", "-q", "--detach")
   for (const name of TOOLS) assert.match(await s.run(name, PR), /^Refused:.*branch/m, name)
-  git(s.wt, "switch", "-q", "thread/a")
+  git(s.wt, "switch", "-q", s.branch)
   await s.call("thread_close", { key: "a" })
   for (const name of TOOLS) assert.match(await s.run(name, PR), /^Refused:.*closed/m, name)
   assert.equal(s.gh.calls().length, 1, "only the create-time setup check")
@@ -255,7 +255,7 @@ test("with pull requests off, or set to something unknown, only the user's reque
     const s = await thread()
     git(s.w.canonical, "config", "threads.pullRequest", value)
     for (const input of [PR, { ...PR, userWords: "open a pull request" }]) assert.match(await s.publish(input), /^Refused:.*threads\.pullRequest/m)
-    assert.equal(s.gh.head("thread/a"), undefined)
+    assert.equal(s.gh.head(s.branch), undefined)
     s.say("please open a pull request")
     await s.publish({ ...PR, userWords: "open a pull request" })
     assert.equal(s.pr().state, "draft")
@@ -272,7 +272,7 @@ test("a push URL that leads to another repository is refused; the same one by an
   git(s.w.canonical, "remote", "set-url", "--add", "--push", "origin", s.gh.bare)
   assert.match(await s.publish(), /^Refused:.*push/m)
   assert.equal(git(other, "for-each-ref"), "")
-  assert.equal(s.gh.head("thread/a"), undefined)
+  assert.equal(s.gh.head(s.branch), undefined)
   s.gh.set({ others: { [other]: {} } })
   assert.doesNotMatch(await s.publish(), /^Refused/m)
 })
@@ -281,7 +281,7 @@ test("a failure after the push says the code is already on GitHub", async () => 
   const s = await thread()
   s.gh.set({ fail: { create: "Draft pull requests are not supported in this repository" } })
   assert.match(await s.publish(), /^Error: the branch is on GitHub.*Draft pull requests are not supported/m)
-  assert.equal(s.gh.head("thread/a"), tip(s.wt))
+  assert.equal(s.gh.head(s.branch), tip(s.wt))
   s.gh.set({ fail: {} })
   await s.publish()
   s.gh.set({ fail: { edit: "boom" } })
@@ -294,7 +294,7 @@ test("a secret-looking file the user already pushed does not block later work", 
   const s = await thread()
   commitFile(s.wt, "cert.pem", "test fixture")
   assert.match(await s.publish(), /^Refused:.*look like secrets/m)
-  git(s.wt, "push", "-q", "origin", "HEAD:refs/heads/thread/a")
+  git(s.wt, "push", "-q", "origin", `HEAD:refs/heads/${s.branch}`)
   commitFile(s.wt, "m.txt", "m")
   assert.doesNotMatch(await s.publish(), /^Refused/m)
   commitFile(s.wt, "two.pem", "x")
