@@ -1,5 +1,6 @@
 // Fake plugin ctx modelled on behaviour probed against OpenCode 2.6.7; git is real.
 import assert from "node:assert/strict"
+import crypto from "node:crypto"
 import { execFileSync } from "node:child_process"
 import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -10,6 +11,20 @@ import plugin from "../index.js"
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 export const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim()
 export const tmp = () => realpathSync(mkdtempSync(path.join(tmpdir(), "threads-")))
+const SUFFIX_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+// Stubs crypto.randomInt(36) so each candidate suffix comes from the list, cycling.
+export function stubSuffix(t, suffixes) {
+  assert.ok(suffixes.length > 0, "need at least one suffix")
+  for (const suffix of suffixes) assert.match(suffix, /^[a-z0-9]{4}$/)
+  let calls = 0
+  t.mock.method(crypto, "randomInt", (max) => {
+    assert.equal(max, 36)
+    const suffix = suffixes[Math.floor(calls / 4) % suffixes.length]
+    const char = suffix[calls % 4]
+    calls++
+    return SUFFIX_ALPHABET.indexOf(char)
+  })
+}
 export function repo({ commit = true } = {}) {
   const dir = tmp()
   git(dir, "init", "-q", "-b", "main")

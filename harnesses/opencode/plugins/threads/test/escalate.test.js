@@ -54,7 +54,7 @@ test("escalate queues, then wakes the main chat exactly once after the turn ends
   assert.match(wake.id, /^msg_/)
   assert.equal(wake.description, "Thread a: escalation")
   const head = git(w.record("a").worktree, "rev-parse", "HEAD")
-  for (const part of ["Thread: a", `Session: ${s.thread.id}`, "Branch: thread/a", head, "SUGGEST new thread", ...Object.values(PACKET)]) {
+  for (const part of ["Thread: a", `Session: ${s.thread.id}`, `Branch: ${w.record("a").branch}`, head, "SUGGEST new thread", ...Object.values(PACKET)]) {
     assert.ok(wake.text.includes(part), part)
   }
 })

@@ -15,6 +15,7 @@ export async function thread({ work = true, said = true } = {}) {
   await s.call("thread_create", { key: "a", goal: "g" })
   const lead = s.w.session("a")
   const wt = s.w.record("a").worktree
+  const branch = s.w.record("a").branch
   const run = async (name, input = {}, sessionID = lead.id) => {
     assert.ok(s.tools[name], `tool ${name} is not registered`)
     return (await s.tools[name].execute(input, { signal: new AbortController().signal, sessionID, agent: "lead" })).content
@@ -24,7 +25,7 @@ export async function thread({ work = true, said = true } = {}) {
   const say = (text) => (s.w.msg(lead, { type: "idle", outcome: "succeeded" }), type(text))
   if (said) say("do the work")
   if (work) commitFile(wt, "n.txt", "n")
-  return { ...s, gh, lead, wt, run, say, type, publish: (input = PR) => run("pr_publish", input), ready: () => (say("mark it ready"), run("pr_ready", { userWords: "ready" })), pr: () => s.w.record("a").pr }
+  return { ...s, gh, lead, wt, branch, run, say, type, publish: (input = PR) => run("pr_publish", input), ready: () => (say("mark it ready"), run("pr_ready", { userWords: "ready" })), pr: () => s.w.record("a").pr }
 }
 // Published, and the user has since asked to merge.
 export async function asked(words = "please merge it") {

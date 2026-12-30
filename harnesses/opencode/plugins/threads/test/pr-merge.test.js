@@ -103,7 +103,7 @@ test("merge refuses anything that is not exactly the recorded, open, ready versi
     [(s) => writeFileSync(path.join(s.wt, "u.txt"), "u"), /uncommitted or untracked/],
     [(s) => writeFileSync(path.resolve(s.wt, git(s.wt, "rev-parse", "--git-path", "MERGE_HEAD")), `${tip(s.wt)}\n`), /in progress/],
     [(s) => commitFile(s.wt, "m.txt", "m"), /differs from.*pull request/],
-    [(s) => { remoteCommit(s.gh, "thread/a", "theirs.txt"); git(s.wt, "fetch", "-q", "origin"); git(s.wt, "merge", "-q", "--ff-only", "origin/thread/a") }, /not the version.*pr_publish/],
+    [(s) => { remoteCommit(s.gh, s.branch, "theirs.txt"); git(s.wt, "fetch", "-q", "origin"); git(s.wt, "merge", "-q", "--ff-only", `origin/${s.branch}`) }, /not the version.*pr_publish/],
     [(s) => s.gh.pr(1, { state: "CLOSED" }), /closed, not open/],
     [(s) => s.gh.pr(1, { isDraft: true }), /draft.*ask the user.*ready: true/is],
     [(s) => s.gh.pr(1, { baseRefName: "release" }), /release.*not the default branch/],
@@ -222,12 +222,12 @@ test("after compaction, a queued message still approves nothing and a new one do
 test("pr_sync also brings in commits made to the branch on GitHub", async () => {
   const s = await thread()
   await s.publish()
-  remoteCommit(s.gh, "thread/a", "theirs.txt")
+  remoteCommit(s.gh, s.branch, "theirs.txt")
   commitFile(s.wt, "mine.txt", "mine")
   assert.match(await s.run("pr_sync"), /1 commit.* on GitHub/)
   assert.ok(existsSync(path.join(s.wt, "theirs.txt")))
   assert.doesNotMatch(await s.publish({}), /^Refused/m)
-  assert.equal(s.gh.head("thread/a"), tip(s.wt))
+  assert.equal(s.gh.head(s.branch), tip(s.wt))
 })
 
 test("pr_ready needs the user's words; undo does not", async () => {

@@ -19,8 +19,8 @@ Windows is tested by the automated tests only, not yet with a real OpenCode on W
 ```mermaid
 flowchart LR
   you([You]) <--> orch[orchestrator]
-  orch -- thread_send --> lead1[lead · thread/a]
-  orch -- thread_send --> lead2[lead · thread/b]
+  orch -- thread_send --> lead1[lead · thread/a-k7f2]
+  orch -- thread_send --> lead2[lead · thread/b-m3q9]
   lead1 -- report / escalate --> orch
   lead1 --> sub[scout · implementer · checker]
   orch -. questions .-> ro[answerer · read-only]
@@ -38,7 +38,7 @@ The plugin adds these tools:
 
 | Tool | What it does |
 |---|---|
-| `thread_create` | New worktree and session on branch `thread/<key>`. `baseRef: "thread/<other>"` builds on another thread's unmerged work. |
+| `thread_create` | New worktree and session on branch `thread/<key>-<4 random lowercase letters or digits>` in folder `<key>-<4>`. A closed thread's key can be used again; its old branch is kept. `baseRef: "<other key>"` builds on another thread's unmerged work; full branch names, tags, commits and legacy `thread/<key>` also work. |
 | `thread_send` | Sends work and returns at once. The report arrives in the main chat by itself. |
 | `thread_status`, `thread_list` | Live progress and the latest report. |
 | `thread_close` | Removes the worktree and archives the session. Keeps the branch and the conversation. |
@@ -147,6 +147,7 @@ Known build and cache folders (`build/`, `node_modules/`, `.dart_tool/` and simi
 - Pull requests work with GitHub only, always target the default branch, and are opened in the `origin` repository itself, not from a fork.
 - A worktree with an initialised submodule can only be closed with `keepWorktree`.
 - Permission rules are stored when a thread is created, so changes reach new threads only.
+- Thread keys are lowercase letters, digits and hyphens, up to 48 characters. A new branch is `thread/<key>-<4>` (at most 60 characters) and its worktree folder `<key>-<4>` (at most 53), which fit git's ref limits and Windows path limits.
 
 ## Adding another tool
 

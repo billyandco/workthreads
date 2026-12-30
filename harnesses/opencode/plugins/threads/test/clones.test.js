@@ -46,12 +46,12 @@ function assertRefused(w, out, { remembered, current, missing = false }) {
   assert.equal(w.projectRow().worktree, remembered, "remembered folder unchanged")
 }
 
-function assertNoCloneSideEffects(A, B, beforeA, beforeB, branch = "thread/x") {
+function assertNoCloneSideEffects(A, B, beforeA, beforeB) {
   if (A && existsSync(A)) {
-    assert.equal(hasBranch(A, branch), false, `no ${branch} in A`)
+    assert.equal(git(A, "branch", "--list", "thread/*"), "", "no thread branches in A")
     assert.equal(git(A, "worktree", "list", "--porcelain"), beforeA, "worktrees unchanged in A")
   }
-  assert.equal(hasBranch(B, branch), false, `no ${branch} in B`)
+  assert.equal(git(B, "branch", "--list", "thread/*"), "", "no thread branches in B")
   assert.equal(git(B, "worktree", "list", "--porcelain"), beforeB, "worktrees unchanged in B")
 }
 
@@ -94,10 +94,10 @@ test("creates normally when the remembered folder is the current clone (criterio
   const { w, call } = await setup({ canonical })
   const out = await call("thread_create", { key: "x", goal: "g" })
   assert.match(out, /^Created from /m)
-  assert.equal(hasBranch(canonical, "thread/x"), true)
   const record = w.record("x")
+  assert.match(record.branch, /^thread\/x-[a-z0-9]{4}$/)
+  assert.equal(hasBranch(canonical, record.branch), true)
   assert.ok(record && existsSync(record.worktree))
-  assert.equal(record.branch, "thread/x")
   assert.equal(w.sessions.size, 1)
   assert.equal(w.projectRow().worktree, canonical)
 })
@@ -112,7 +112,7 @@ test("creates when the remembered folder is a symlink to the current clone (crit
   const { call } = await w.instance()
   const out = await call("thread_create", { key: "x", goal: "g" })
   assert.match(out, /^Created from /m)
-  assert.equal(hasBranch(B, "thread/x"), true)
+  assert.equal(hasBranch(B, w.record("x").branch), true)
   assert.ok(w.record("x"))
   assert.equal(w.projectRow().worktree, link)
 })
@@ -127,7 +127,7 @@ test("creates from a linked worktree of the same clone (criterion 3)", async () 
   const { call } = await w.instance()
   const out = await call("thread_create", { key: "x", goal: "g" })
   assert.match(out, /^Created from /m)
-  assert.equal(hasBranch(B, "thread/x"), true)
+  assert.equal(hasBranch(B, w.record("x").branch), true)
   assert.ok(existsSync(w.record("x").worktree))
   assert.equal(w.projectRow().worktree, B)
 })
