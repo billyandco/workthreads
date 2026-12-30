@@ -53,7 +53,8 @@ test("criterion 2: taken candidates are skipped and 20 taken candidates are refu
   assert.equal(r2.branch, "thread/a-ffff")
   assert.equal(path.basename(r2.worktree), "a-ffff")
   assert.ok(existsSync(registered))
-  assert.ok(git(second.w.canonical, "worktree", "list", "--porcelain").includes(registered))
+  const listed = git(second.w.canonical, "worktree", "list", "--porcelain").replaceAll("\\", "/").toLowerCase()
+  assert.ok(listed.includes(registered.replaceAll("\\", "/").toLowerCase()), listed)
 
   // Twenty consecutive taken candidates refuse and leave nothing behind.
   const third = await setup()
