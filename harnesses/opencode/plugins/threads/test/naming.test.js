@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { setup, git, tmp, stubSuffix } from "./helpers.js"
+import { sameFolder } from "../lib/git.js"
 
 test("criterion 1: thread_create names branch and worktree with the same 4-char suffix", async () => {
   const { w, call } = await setup()
@@ -53,8 +54,8 @@ test("criterion 2: taken candidates are skipped and 20 taken candidates are refu
   assert.equal(r2.branch, "thread/a-ffff")
   assert.equal(path.basename(r2.worktree), "a-ffff")
   assert.ok(existsSync(registered))
-  const listed = git(second.w.canonical, "worktree", "list", "--porcelain").replaceAll("\\", "/").toLowerCase()
-  assert.ok(listed.includes(registered.replaceAll("\\", "/").toLowerCase()), listed)
+  const worktrees = git(second.w.canonical, "worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9).trim())
+  assert.ok(worktrees.some((p) => sameFolder(p, registered)), worktrees.join("\n"))
 
   // Twenty consecutive taken candidates refuse and leave nothing behind.
   const third = await setup()

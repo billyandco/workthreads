@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { existsSync } from "node:fs"
 import path from "node:path"
 import { setup, git, commitFile, stubSuffix, turn } from "./helpers.js"
+import { sameFolder } from "../lib/git.js"
 
 const HEAD = (dir) => git(dir, "rev-parse", "HEAD")
 
@@ -94,8 +95,8 @@ test("criterion 5: keepWorktree close leaves the old folder and reuse uses a dif
   assert.equal(path.basename(second.worktree), "a-bbbb")
   assert.ok(existsSync(oldFolder))
   assert.ok(existsSync(second.worktree))
-  const listed = git(w.canonical, "worktree", "list", "--porcelain").replaceAll("\\", "/").toLowerCase()
-  assert.ok(listed.includes(oldFolder.replaceAll("\\", "/").toLowerCase()), listed)
-  assert.ok(listed.includes(second.worktree.replaceAll("\\", "/").toLowerCase()), listed)
+  const worktrees = git(w.canonical, "worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9).trim())
+  assert.ok(worktrees.some((p) => sameFolder(p, oldFolder)), worktrees.join("\n"))
+  assert.ok(worktrees.some((p) => sameFolder(p, second.worktree)), worktrees.join("\n"))
   assert.equal(git(w.canonical, "rev-parse", "refs/heads/thread/a-aaaa"), oldTip)
 })
