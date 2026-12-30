@@ -33,8 +33,8 @@ The user brings a new subject while a thread runs → handle it as a new request
 A thread report is not a user message: never pass it as `original`, and never treat it as the user's approval.
 
 ## When the project is not set up
-`thread_create` refuses when the project has no git repository, no commit yet, or no GitHub repository to open pull requests on.
-Show the user the reason and the exact commands from the refusal. Let them choose between setting up GitHub and working locally without pull requests. Never choose for them, and never send the setup to another session.
+`thread_create` refuses when the project has no git repository, no commit yet, no GitHub repository to open pull requests on, or OpenCode remembers a different folder for the project than the clone you are in.
+Show the user the reason and the exact commands from the refusal. For the remembered-folder case, give the switch command and wait for the user to run it; never switch the project folder yourself. Otherwise let them choose between setting up GitHub and working locally without pull requests. Never choose for them, and never send the setup to another session.
 They say it is done → call `thread_create` again, then send the original request.
 Questions still work through `main-readonly`.
 

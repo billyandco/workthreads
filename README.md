@@ -143,6 +143,7 @@ Known build and cache folders (`build/`, `node_modules/`, `.dart_tool/` and simi
 ## Limits
 
 - **Isolation is not a security boundary.** File tools and `cd` cannot reach another thread's worktree, but a shell command such as `cat ../other/file` can. The push and merge rules match command text and can be bypassed.
+- Two clones of the same GitHub repository share one project ID, and OpenCode remembers one folder for that project. If that is a different clone from the one you are in, `thread_create` refuses and prints the command to switch OpenCode's remembered folder to the current clone; it never switches it by itself.
 - Pull requests work with GitHub only, always target the default branch, and are opened in the `origin` repository itself, not from a fork.
 - A worktree with an initialised submodule can only be closed with `keepWorktree`.
 - Permission rules are stored when a thread is created, so changes reach new threads only.

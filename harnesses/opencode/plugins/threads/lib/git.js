@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import { realpathSync } from "node:fs"
 import path from "node:path"
 
 // Argument arrays only; never a shell.
@@ -57,3 +58,13 @@ export function pathKey(p) {
 }
 
 export const samePath = (a, b) => pathKey(a) === pathKey(b)
+
+const realPath = (p) => {
+  try {
+    return process.platform === "win32" ? realpathSync.native(p) : realpathSync(p)
+  } catch {
+    return p
+  }
+}
+
+export const sameFolder = (a, b) => samePath(realPath(a), realPath(b))
