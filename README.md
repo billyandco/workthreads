@@ -160,7 +160,7 @@ Shared code should move out of `harnesses/opencode` when a second tool needs it.
 node --test
 ```
 
-All tests must pass before you push or open a pull request, and every pull request raises the version with `node scripts/version.mjs bump <major|minor|patch>`. Coding agents: follow [AGENTS.md](AGENTS.md).
+All tests must pass before you push or open a pull request, and every pull request raises the version with `node scripts/version.mjs bump <major|minor|patch>`. See [CONTRIBUTING.md](CONTRIBUTING.md) for the steps. Coding agents: follow [AGENTS.md](AGENTS.md).
 
 Tests use real git and a fake OpenCode. A fake cannot prove the real API behaves the same, so also try changes on a private server (`opencode serve --port <port>`) with a throwaway repo.
 

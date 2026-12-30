@@ -7,6 +7,8 @@ description: Decides whether a change to this repository is a major, minor or pa
 
 Every pull request raises the version exactly once, including documentation-only ones.
 
+In a fork, use `upstream` instead of `origin` in every command below.
+
 ## 1. See what changes for users
 ```sh
 git fetch origin main
